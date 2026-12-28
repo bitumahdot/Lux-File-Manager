@@ -15,6 +15,7 @@
 # Keep Junrar archive decoder
 -dontwarn com.github.junrar.**
 -keep class com.github.junrar.** { *; }
+-dontwarn org.slf4j.**
 
 # Keep Media3 / ExoPlayer
 -keep class androidx.media3.** { *; }

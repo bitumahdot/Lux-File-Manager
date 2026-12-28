@@ -21,16 +21,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FileCopy
-import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -39,15 +40,16 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +60,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,9 +70,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.luxfilemanager.core.theme.LuxDimens
 import com.luxfilemanager.core.theme.LuxTheme
-import com.luxfilemanager.core.ui.EmptyStateView
-import com.luxfilemanager.core.ui.LuxCard
+import com.luxfilemanager.core.ui.LuxEmptyState
+import com.luxfilemanager.core.ui.LuxPillChip
+import com.luxfilemanager.core.ui.LuxSurfaceCard
+import com.luxfilemanager.core.ui.LuxTopBar
 import com.luxfilemanager.core.util.DateFormatterUtil
 import com.luxfilemanager.domain.model.BookmarkItem
 import com.luxfilemanager.domain.model.DuplicateGroup
@@ -78,7 +85,6 @@ import com.luxfilemanager.domain.model.HashResult
 import com.luxfilemanager.domain.model.OperationResult
 import com.luxfilemanager.domain.model.TrashItem
 import com.luxfilemanager.domain.repository.AnalyzerRepository
-import com.luxfilemanager.domain.repository.ChecksumRepository
 import com.luxfilemanager.domain.repository.FileRepository
 import com.luxfilemanager.domain.repository.MetadataRepository
 import com.luxfilemanager.domain.usecase.FileFormatter
@@ -127,8 +133,7 @@ data class ToolsUiState(
 class ToolsViewModel @Inject constructor(
     private val analyzerRepository: AnalyzerRepository,
     private val fileRepository: FileRepository,
-    private val metadataRepository: MetadataRepository,
-    private val checksumRepository: ChecksumRepository
+    private val metadataRepository: MetadataRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ToolsUiState())
@@ -166,9 +171,7 @@ class ToolsViewModel @Inject constructor(
 
     fun scanLargeFiles(thresholdMb: Long) {
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(isScanning = true, largeThresholdMb = thresholdMb, statusText = "Finding files > ${thresholdMb} MB...")
-            }
+            _uiState.update { it.copy(isScanning = true, largeThresholdMb = thresholdMb, statusText = "Finding files > ${thresholdMb} MB...") }
             when (val res = analyzerRepository.findLargeFiles(rootPath, thresholdMb * 1024L * 1024L)) {
                 is OperationResult.Success -> _uiState.update { it.copy(isScanning = false, largeFiles = res.data) }
                 is OperationResult.Error -> _uiState.update { it.copy(isScanning = false, errorMessage = res.message) }
@@ -214,13 +217,11 @@ class ToolsViewModel @Inject constructor(
     fun deleteEmptyFolder(item: FileItem) {
         viewModelScope.launch {
             when (val res = fileRepository.deletePermanently(listOf(item))) {
-                is OperationResult.Success -> {
-                    _uiState.update { state ->
-                        state.copy(
-                            emptyFolders = state.emptyFolders.filterNot { it.path == item.path },
-                            infoMessage = "Removed empty folder '${item.name}'."
-                        )
-                    }
+                is OperationResult.Success -> _uiState.update { state ->
+                    state.copy(
+                        emptyFolders = state.emptyFolders.filterNot { it.path == item.path },
+                        infoMessage = "Removed '${item.name}'."
+                    )
                 }
                 is OperationResult.Error -> _uiState.update { it.copy(errorMessage = res.message) }
             }
@@ -260,7 +261,7 @@ class ToolsViewModel @Inject constructor(
 
     fun setChecksumAlgorithm(alg: String) = _uiState.update { it.copy(checksumAlgorithm = alg) }
 
-    fun hashUri(context: android.content.Context, uri: Uri, displayName: String, sizeBytes: Long) {
+    fun hashUri(context: android.content.Context, uri: Uri, displayName: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, checksumProgress = 0f, checksumResult = null) }
             val alg = _uiState.value.checksumAlgorithm
@@ -268,18 +269,16 @@ class ToolsViewModel @Inject constructor(
                 runCatching {
                     val digest = MessageDigest.getInstance(alg)
                     var processed = 0L
-                    val total = sizeBytes.coerceAtLeast(1L)
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         val buf = ByteArray(64 * 1024)
                         var read = input.read(buf)
                         while (read != -1) {
                             digest.update(buf, 0, read)
                             processed += read
-                            _uiState.update { it.copy(checksumProgress = (processed.toFloat() / total).coerceIn(0f, 1f)) }
                             read = input.read(buf)
                         }
-                    } ?: error("Unable to open selected file stream.")
-                    HashResult(alg, digest.digest().joinToString("") { "%02x".format(it) }, displayName, sizeBytes)
+                    } ?: error("Unable to read selected file.")
+                    HashResult(alg, digest.digest().joinToString("") { "%02x".format(it) }, displayName, processed)
                 }
             }
             res.onSuccess { hash ->
@@ -290,22 +289,10 @@ class ToolsViewModel @Inject constructor(
         }
     }
 
-    fun hashLocalFile(path: String) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, checksumProgress = 0f, checksumResult = null) }
-            when (val res = checksumRepository.calculateHash(path, _uiState.value.checksumAlgorithm) { p ->
-                _uiState.update { it.copy(checksumProgress = p) }
-            }) {
-                is OperationResult.Success -> _uiState.update { it.copy(isScanning = false, checksumResult = res.data) }
-                is OperationResult.Error -> _uiState.update { it.copy(isScanning = false, errorMessage = res.message) }
-            }
-        }
-    }
-
     fun clearMessages() = _uiState.update { it.copy(errorMessage = null, infoMessage = null) }
 }
 
-private data class ToolCardSpec(
+private data class ToolEntrySpec(
     val tool: ActiveTool,
     val title: String,
     val subtitle: String,
@@ -324,131 +311,136 @@ fun ToolsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val trashItems by viewModel.trashItems.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
-    val colors = LuxTheme.colors
+    val palette = LuxTheme.palette
     val context = LocalContext.current
 
     var showEmptyTrashConfirm by remember { mutableStateOf(false) }
     var expectedHash by remember { mutableStateOf("") }
 
-    androidx.compose.runtime.LaunchedEffect(initialTool) {
+    LaunchedEffect(initialTool) {
         if (initialTool != ActiveTool.HUB) viewModel.openTool(initialTool)
     }
-    androidx.compose.runtime.LaunchedEffect(state.errorMessage, state.infoMessage) {
+    LaunchedEffect(state.errorMessage, state.infoMessage) {
         state.errorMessage?.let { onShowMessage(it); viewModel.clearMessages() }
         state.infoMessage?.let { onShowMessage(it); viewModel.clearMessages() }
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val file = uri.lastPathSegment ?: "Selected file"
-            viewModel.hashUri(context, uri, file, 1L)
+            viewModel.hashUri(context, uri, uri.lastPathSegment?.substringAfterLast('/') ?: "Selected file")
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.groupedBackground)
+            .background(palette.canvas)
     ) {
         if (state.activeTool != ActiveTool.HUB) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { viewModel.openTool(ActiveTool.HUB) }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Text(state.activeTool.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                if (state.activeTool == ActiveTool.TRASH && trashItems.isNotEmpty()) {
-                    TextButton(onClick = { showEmptyTrashConfirm = true }) {
-                        Text("Empty", color = colors.destructiveRed)
+            LuxTopBar(
+                title = state.activeTool.title,
+                onBack = { viewModel.openTool(ActiveTool.HUB) },
+                actions = {
+                    if (state.activeTool == ActiveTool.TRASH && trashItems.isNotEmpty()) {
+                        TextButton(onClick = { showEmptyTrashConfirm = true }) {
+                            Text("Empty", color = palette.danger)
+                        }
                     }
                 }
-            }
+            )
         }
 
         when (state.activeTool) {
             ActiveTool.HUB -> {
-                val cards = listOf(
-                    ToolCardSpec(ActiveTool.ANALYZER, "Storage Analyzer", "Inspect largest folders & usage share", Icons.Outlined.Analytics, colors.accentBlue),
-                    ToolCardSpec(ActiveTool.LARGE_FILES, "Large Files", "Find big videos, APKs & downloads", Icons.Outlined.Storage, colors.imagesAmber),
-                    ToolCardSpec(ActiveTool.DUPLICATES, "Duplicate Finder", "SHA-256 verified copies — manual cleanup only", Icons.Outlined.FileCopy, colors.videosPurple),
-                    ToolCardSpec(ActiveTool.EMPTY_FOLDERS, "Empty Folders", "Clean leftover empty directories safely", Icons.Outlined.FolderOff, colors.archivesSlate),
-                    ToolCardSpec(ActiveTool.TRASH, "Recently Deleted", "${trashItems.size} item(s) waiting in Trash", Icons.Outlined.DeleteSweep, colors.destructiveRed),
-                    ToolCardSpec(ActiveTool.CHECKSUM, "Checksum Verifier", "Calculate & compare SHA-256, MD5, SHA-1", Icons.Outlined.Fingerprint, colors.apksTeal),
-                    ToolCardSpec(ActiveTool.BOOKMARKS, "Bookmarks", "${bookmarks.size} saved folder shortcut(s)", Icons.Outlined.BookmarkBorder, colors.downloadsGreen)
+                val cleanup = listOf(
+                    ToolEntrySpec(ActiveTool.ANALYZER, "Storage Analyzer", "Largest folders & space share", Icons.Outlined.Analytics, palette.accent),
+                    ToolEntrySpec(ActiveTool.LARGE_FILES, "Large Files", "Find big videos, APKs & downloads", Icons.Outlined.Storage, palette.imagesTint),
+                    ToolEntrySpec(ActiveTool.DUPLICATES, "Duplicate Finder", "SHA-256 verified · manual cleanup", Icons.Outlined.FileCopy, palette.videosTint),
+                    ToolEntrySpec(ActiveTool.EMPTY_FOLDERS, "Empty Folders", "Safely inspect & clear unused folders", Icons.Outlined.FolderOff, palette.archivesTint)
+                )
+                val utilities = listOf(
+                    ToolEntrySpec(ActiveTool.TRASH, "Recently Deleted", "${trashItems.size} item(s) recoverable", Icons.Outlined.DeleteSweep, palette.danger),
+                    ToolEntrySpec(ActiveTool.CHECKSUM, "Checksum Verifier", "SHA-256, SHA-1 & MD5 comparison", Icons.Outlined.Fingerprint, palette.apksTint),
+                    ToolEntrySpec(ActiveTool.BOOKMARKS, "Bookmarks", "${bookmarks.size} saved shortcut(s)", Icons.Outlined.BookmarkBorder, palette.downloadsTint)
                 )
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 14.dp, start = 16.dp, end = 16.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(
+                        top = 16.dp,
+                        start = LuxDimens.ScreenHorizontal,
+                        end = LuxDimens.ScreenHorizontal,
+                        bottom = LuxDimens.BottomNavClearance
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     item {
-                        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
-                            Text("Tools", style = MaterialTheme.typography.displaySmall)
+                        Column(modifier = Modifier.padding(horizontal = 2.dp)) {
                             Text(
-                                "Diagnostics, safe cleanup & verification utilities",
+                                "Tools",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = palette.inkPrimary,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                "Diagnostics, safe cleanup & verification",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.secondaryLabel
+                                color = palette.inkSecondary
                             )
                         }
                     }
-                    items(cards) { card ->
-                        LuxCard(cornerRadius = 22.dp, onClick = { viewModel.openTool(card.tool) }) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(card.tint.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(card.icon, null, tint = card.tint, modifier = Modifier.size(24.dp))
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(card.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                                    Text(card.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
-                                }
-                                Icon(Icons.Rounded.ChevronRight, null, tint = colors.tertiaryLabel)
-                            }
-                        }
+                    item {
+                        Text(
+                            "CLEANUP & INSIGHTS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)
+                        )
+                        GroupedToolCard(cleanup) { viewModel.openTool(it) }
+                    }
+                    item {
+                        Text(
+                            "UTILITIES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)
+                        )
+                        GroupedToolCard(utilities) { viewModel.openTool(it) }
                     }
                 }
             }
 
             ActiveTool.ANALYZER -> {
-                if (state.isScanning) LoadingBanner(state.statusText)
-                else if (state.folderSizes.isEmpty()) EmptyStateView(Icons.Outlined.Analytics, "No data", "Grant storage access to analyze folder sizes.")
-                else LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+                if (state.isScanning) ToolLoadingView(state.statusText)
+                else if (state.folderSizes.isEmpty()) LuxEmptyState(
+                    Icons.Outlined.Analytics,
+                    "No storage data",
+                    "Grant storage access in Settings to analyze folders."
+                ) else LazyColumn(
+                    contentPadding = PaddingValues(
+                        start = LuxDimens.ScreenHorizontal,
+                        end = LuxDimens.ScreenHorizontal,
+                        bottom = LuxDimens.BottomNavClearance
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(state.folderSizes, key = { it.path }) { entry ->
-                        LuxCard(cornerRadius = 18.dp, onClick = { if (File(entry.path).isDirectory) onOpenFolder(entry.path) }) {
+                        LuxSurfaceCard(cornerRadius = 18.dp, onClick = { if (File(entry.path).isDirectory) onOpenFolder(entry.path) }) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(entry.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(FileFormatter.formatBytes(entry.sizeBytes), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(FileFormatter.formatBytes(entry.sizeBytes), style = MaterialTheme.typography.titleSmall, color = palette.accent)
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 LinearProgressIndicator(
                                     progress = { entry.percentageOfTotal },
-                                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = colors.elevatedPill
+                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                    color = palette.accent,
+                                    trackColor = palette.surfaceMuted
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 Text(
-                                    "${entry.fileCount} files • ${(entry.percentageOfTotal * 100).toInt()}%",
+                                    "${entry.fileCount} files  ·  ${(entry.percentageOfTotal * 100).toInt()}%",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.secondaryLabel
+                                    color = palette.inkSecondary
                                 )
                             }
                         }
@@ -456,47 +448,41 @@ fun ToolsScreen(
                 }
             }
 
-            ActiveTool.LARGE_FILES -> {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(listOf(10L, 50L, 100L, 250L, 500L)) { mb ->
-                            val selected = state.largeThresholdMb == mb
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else colors.cardSurface,
-                                modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { viewModel.scanLargeFiles(mb) }
-                            ) {
-                                Text(
-                                    "> ${mb} MB",
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
+            ActiveTool.LARGE_FILES -> Column(modifier = Modifier.fillMaxSize()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = LuxDimens.ScreenHorizontal, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(listOf(10L, 50L, 100L, 250L, 500L)) { mb ->
+                        LuxPillChip("> $mb MB", state.largeThresholdMb == mb, { viewModel.scanLargeFiles(mb) })
                     }
-                    if (state.isScanning) LoadingBanner(state.statusText)
-                    else if (state.largeFiles.isEmpty()) EmptyStateView(Icons.Outlined.Storage, "No large files", "No files exceed ${state.largeThresholdMb} MB.")
-                    else LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 120.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(state.largeFiles, key = { it.path }) { file ->
-                            LuxCard(cornerRadius = 16.dp, onClick = { onOpenFile(file) }) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(file.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${FileFormatter.formatBytes(file.sizeBytes)} • ${file.parentPath}", style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    IconButton(onClick = { viewModel.moveFileToTrash(file) { viewModel.scanLargeFiles(state.largeThresholdMb) } }) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Move to Trash", tint = colors.destructiveRed)
-                                    }
+                }
+                if (state.isScanning) ToolLoadingView(state.statusText)
+                else if (state.largeFiles.isEmpty()) LuxEmptyState(
+                    Icons.Outlined.Storage,
+                    "No large files",
+                    "Nothing exceeds ${state.largeThresholdMb} MB."
+                ) else LazyColumn(
+                    contentPadding = PaddingValues(
+                        start = LuxDimens.ScreenHorizontal,
+                        end = LuxDimens.ScreenHorizontal,
+                        top = 6.dp,
+                        bottom = LuxDimens.BottomNavClearance
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(state.largeFiles, key = { it.path }) { file ->
+                        LuxSurfaceCard(cornerRadius = 18.dp, onClick = { onOpenFile(file) }) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(file.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${FileFormatter.formatBytes(file.sizeBytes)}  ·  ${file.parentPath}", style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = { viewModel.moveFileToTrash(file) { viewModel.scanLargeFiles(state.largeThresholdMb) } }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Move to Trash", tint = palette.danger)
                                 }
                             }
                         }
@@ -505,54 +491,49 @@ fun ToolsScreen(
             }
 
             ActiveTool.DUPLICATES -> {
-                if (state.isScanning) LoadingBanner(state.statusText)
-                else if (state.duplicateGroups.isEmpty()) EmptyStateView(
+                if (state.isScanning) ToolLoadingView(state.statusText)
+                else if (state.duplicateGroups.isEmpty()) LuxEmptyState(
                     Icons.Outlined.FileCopy,
                     "No duplicates found",
-                    "Every scanned file has a unique SHA-256 checksum."
-                )
-                else LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+                    "Every scanned file has a unique SHA-256 hash."
+                ) else LazyColumn(
+                    contentPadding = PaddingValues(
+                        start = LuxDimens.ScreenHorizontal,
+                        end = LuxDimens.ScreenHorizontal,
+                        bottom = LuxDimens.BottomNavClearance
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
                         val wasted = state.duplicateGroups.sumOf { it.wastedBytes }
                         Text(
-                            "${state.duplicateGroups.size} group(s) • ${FileFormatter.formatBytes(wasted)} reclaimable. Review manually before deleting.",
+                            "${state.duplicateGroups.size} group(s)  ·  ${FileFormatter.formatBytes(wasted)} reclaimable. Files are never deleted automatically.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.secondaryLabel,
+                            color = palette.inkSecondary,
                             modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
                     items(state.duplicateGroups, key = { it.sha256 }) { group ->
-                        LuxCard(cornerRadius = 20.dp) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LuxSurfaceCard(cornerRadius = 20.dp) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    "${group.files.size} identical copies • ${FileFormatter.formatBytes(group.sizeBytes)} each",
+                                    "${group.files.size} copies  ·  ${FileFormatter.formatBytes(group.sizeBytes)} each",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = palette.accent
                                 )
                                 Text(
                                     "SHA-256: ${group.sha256.take(18)}…",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = colors.secondaryLabel
+                                    color = palette.inkSecondary
                                 )
                                 group.files.forEachIndexed { idx, file ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                if (idx == 0) "${file.name} (Newest)" else file.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(file.parentPath, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(if (idx == 0) "${file.name} (Newest)" else file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(file.parentPath, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         IconButton(onClick = { viewModel.moveFileToTrash(file) { viewModel.scanDuplicates() } }) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Move copy to Trash", tint = colors.destructiveRed)
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Move copy to Trash", tint = palette.danger)
                                         }
                                     }
                                 }
@@ -563,24 +544,28 @@ fun ToolsScreen(
             }
 
             ActiveTool.EMPTY_FOLDERS -> {
-                if (state.isScanning) LoadingBanner(state.statusText)
-                else if (state.emptyFolders.isEmpty()) EmptyStateView(Icons.Outlined.FolderOff, "Clean!", "No empty folders detected.")
+                if (state.isScanning) ToolLoadingView(state.statusText)
+                else if (state.emptyFolders.isEmpty()) LuxEmptyState(Icons.Outlined.FolderOff, "All clean", "No empty folders found.")
                 else LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(
+                        start = LuxDimens.ScreenHorizontal,
+                        end = LuxDimens.ScreenHorizontal,
+                        bottom = LuxDimens.BottomNavClearance
+                    ),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(state.emptyFolders, key = { it.path }) { folder ->
-                        LuxCard(cornerRadius = 16.dp) {
+                        LuxSurfaceCard(cornerRadius = 18.dp) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(folder.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
-                                    Text(folder.path, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(folder.path, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 IconButton(onClick = { viewModel.deleteEmptyFolder(folder) }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove empty folder", tint = colors.destructiveRed)
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete empty folder", tint = palette.danger)
                                 }
                             }
                         }
@@ -589,33 +574,37 @@ fun ToolsScreen(
             }
 
             ActiveTool.TRASH -> {
-                if (trashItems.isEmpty()) EmptyStateView(
+                if (trashItems.isEmpty()) LuxEmptyState(
                     Icons.Outlined.DeleteSweep,
                     "Trash is empty",
-                    "Deleted files appear here so you can restore them anytime."
+                    "Items moved to Trash remain here until restored or emptied."
                 ) else LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(
+                        start = LuxDimens.ScreenHorizontal,
+                        end = LuxDimens.ScreenHorizontal,
+                        bottom = LuxDimens.BottomNavClearance
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(trashItems, key = { it.id }) { item ->
-                        LuxCard(cornerRadius = 18.dp) {
+                        LuxSurfaceCard(cornerRadius = 18.dp) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.originalName, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        "${FileFormatter.formatBytes(item.sizeBytes)} • Deleted ${DateFormatterUtil.formatRelativeDate(item.deletedAtMillis)}",
+                                        "${FileFormatter.formatBytes(item.sizeBytes)}  ·  ${DateFormatterUtil.formatRelativeDate(item.deletedAtMillis)}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = colors.secondaryLabel
+                                        color = palette.inkSecondary
                                     )
                                 }
                                 IconButton(onClick = { viewModel.restoreTrash(item) }) {
-                                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "Restore", tint = colors.successGreen)
+                                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "Restore", tint = palette.success)
                                 }
                                 IconButton(onClick = { viewModel.deleteTrashForever(item) }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete permanently", tint = colors.destructiveRed)
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete forever", tint = palette.danger)
                                 }
                             }
                         }
@@ -623,75 +612,58 @@ fun ToolsScreen(
                 }
             }
 
-            ActiveTool.CHECKSUM -> {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("SHA-256", "SHA-1", "MD5").forEach { alg ->
-                            val active = state.checksumAlgorithm == alg
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (active) MaterialTheme.colorScheme.primary else colors.cardSurface,
-                                modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { viewModel.setChecksumAlgorithm(alg) }
-                            ) {
-                                Text(
-                                    alg,
-                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                                )
-                            }
-                        }
+            ActiveTool.CHECKSUM -> Column(
+                modifier = Modifier.fillMaxSize().padding(LuxDimens.ScreenHorizontal),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("SHA-256", "SHA-1", "MD5").forEach { alg ->
+                        LuxPillChip(alg, state.checksumAlgorithm == alg, { viewModel.setChecksumAlgorithm(alg) })
                     }
-                    Button(
-                        onClick = { filePicker.launch(arrayOf("*/*")) },
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Pick File to Verify") }
+                }
+                Button(
+                    onClick = { filePicker.launch(arrayOf("*/*")) },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("Pick File to Verify") }
 
-                    if (state.isScanning) {
-                        LinearProgressIndicator(
-                            progress = { state.checksumProgress },
-                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
-                        )
-                    }
+                if (state.isScanning) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape))
+                }
 
-                    state.checksumResult?.let { hash ->
-                        LuxCard(cornerRadius = 18.dp) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("${hash.algorithm} • ${hash.fileName}", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    hash.hexDigest,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(colors.elevatedPill)
-                                        .padding(12.dp)
-                                )
-                                OutlinedTextField(
-                                    value = expectedHash,
-                                    onValueChange = { expectedHash = it },
-                                    label = { Text("Paste expected checksum to compare") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                if (expectedHash.isNotBlank()) {
-                                    val matches = expectedHash.trim().equals(hash.hexDigest, ignoreCase = true)
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(
-                                            if (matches) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                                            null,
-                                            tint = if (matches) colors.successGreen else colors.destructiveRed
-                                        )
-                                        Text(
-                                            if (matches) "Checksums match!" else "Mismatch — file differs from expected hash.",
-                                            color = if (matches) colors.successGreen else colors.destructiveRed,
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
-                                    }
+                state.checksumResult?.let { hash ->
+                    LuxSurfaceCard(cornerRadius = 20.dp) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("${hash.algorithm}  ·  ${hash.fileName}", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                hash.hexDigest,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.surfaceMuted)
+                                    .padding(12.dp)
+                            )
+                            OutlinedTextField(
+                                value = expectedHash,
+                                onValueChange = { expectedHash = it },
+                                label = { Text("Compare expected hash") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (expectedHash.isNotBlank()) {
+                                val matches = expectedHash.trim().equals(hash.hexDigest, ignoreCase = true)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(
+                                        if (matches) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                        null,
+                                        tint = if (matches) palette.success else palette.danger
+                                    )
+                                    Text(
+                                        if (matches) "Checksums match" else "Mismatch — file differs",
+                                        color = if (matches) palette.success else palette.danger,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
                             }
                         }
@@ -700,26 +672,30 @@ fun ToolsScreen(
             }
 
             ActiveTool.BOOKMARKS -> {
-                if (bookmarks.isEmpty()) EmptyStateView(
+                if (bookmarks.isEmpty()) LuxEmptyState(
                     Icons.Outlined.BookmarkBorder,
                     "No bookmarks yet",
-                    "Open any folder in Browse → More → Bookmark folder."
+                    "Open a folder in Browse → Options → Bookmark folder."
                 ) else LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(
+                        start = LuxDimens.ScreenHorizontal,
+                        end = LuxDimens.ScreenHorizontal,
+                        bottom = LuxDimens.BottomNavClearance
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(bookmarks, key = { it.path }) { bm ->
-                        LuxCard(cornerRadius = 18.dp, onClick = { onOpenFolder(bm.path) }) {
+                        LuxSurfaceCard(cornerRadius = 18.dp, onClick = { onOpenFolder(bm.path) }) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(bm.name, style = MaterialTheme.typography.titleMedium)
-                                    Text(bm.path, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(bm.path, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 IconButton(onClick = { viewModel.removeBookmark(bm.path) }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove bookmark", tint = colors.destructiveRed)
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove bookmark", tint = palette.danger)
                                 }
                             }
                         }
@@ -732,13 +708,13 @@ fun ToolsScreen(
     if (showEmptyTrashConfirm) {
         AlertDialog(
             onDismissRequest = { showEmptyTrashConfirm = false },
+            containerColor = palette.surface,
             title = { Text("Empty Trash?") },
-            text = { Text("All ${trashItems.size} item(s) in Trash will be permanently deleted. This cannot be undone.") },
+            text = { Text("All ${trashItems.size} item(s) will be permanently deleted.") },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.emptyTrash()
-                    showEmptyTrashConfirm = false
-                }) { Text("Empty Trash") }
+                Button(shape = CircleShape, onClick = { viewModel.emptyTrash(); showEmptyTrashConfirm = false }) {
+                    Text("Empty Trash")
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showEmptyTrashConfirm = false }) { Text("Cancel") }
@@ -748,13 +724,54 @@ fun ToolsScreen(
 }
 
 @Composable
-private fun LoadingBanner(status: String) {
+private fun GroupedToolCard(items: List<ToolEntrySpec>, onOpen: (ActiveTool) -> Unit) {
+    val palette = LuxTheme.palette
+    LuxSurfaceCard(cornerRadius = 22.dp) {
+        Column {
+            items.forEachIndexed { idx, card ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpen(card.tool) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(card.tint.copy(alpha = 0.11f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(card.icon, contentDescription = null, tint = card.tint, modifier = Modifier.size(21.dp))
+                    }
+                    Spacer(modifier = Modifier.width(13.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(card.title, style = MaterialTheme.typography.titleMedium, color = palette.inkPrimary)
+                        Text(card.subtitle, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.inkTertiary, modifier = Modifier.size(18.dp))
+                }
+                if (idx < items.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 69.dp, end = 16.dp),
+                        thickness = 0.55.dp,
+                        color = palette.hairline
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolLoadingView(status: String) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(32.dp),
+        modifier = Modifier.fillMaxWidth().padding(38.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        CircularProgressIndicator()
-        Text(status.ifBlank { "Scanning..." }, style = MaterialTheme.typography.bodyMedium, color = LuxTheme.colors.secondaryLabel)
+        CircularProgressIndicator(strokeWidth = 2.5.dp, color = LuxTheme.palette.accent)
+        Text(status.ifBlank { "Scanning..." }, style = MaterialTheme.typography.bodyMedium, color = LuxTheme.palette.inkSecondary)
     }
 }

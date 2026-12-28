@@ -11,15 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -50,10 +46,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luxfilemanager.core.theme.LuxTheme
-import com.luxfilemanager.core.ui.EmptyStateView
+import com.luxfilemanager.core.ui.LuxEmptyState
+import com.luxfilemanager.core.ui.LuxIconCircleButton
+import com.luxfilemanager.core.ui.LuxTopBar
 import com.luxfilemanager.core.util.ExternalOpener
 import com.luxfilemanager.domain.model.FileItem
 import com.luxfilemanager.domain.util.FileClassifier
@@ -68,15 +65,23 @@ fun PdfViewerScreen(
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val colors = LuxTheme.colors
-    val file = File(filePath)
+    val palette = LuxTheme.palette
+    val file = remember(filePath) { File(filePath) }
+    val fileItem = remember(filePath) {
+        FileItem(
+            id = filePath, name = file.name, path = filePath, uriString = "",
+            parentPath = file.parent ?: "/", isDirectory = false, sizeBytes = file.length(),
+            lastModifiedMillis = file.lastModified(), mimeType = "application/pdf",
+            extension = "pdf", category = FileClassifier.classifyCategory(file.name, false),
+            kind = FileClassifier.classifyKind(file.name, false)
+        )
+    }
 
     var pageCount by remember { mutableIntStateOf(0) }
     var currentPage by remember { mutableIntStateOf(0) }
     var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
@@ -84,18 +89,11 @@ fun PdfViewerScreen(
         runCatching {
             val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             fd to PdfRenderer(fd)
-        }.onFailure { errorMsg = it.message ?: "Unable to open PDF (file may be password-protected or corrupted)." }
+        }.onFailure { errorMsg = it.message ?: "Unable to open PDF (it may be password-protected or corrupted)." }
             .getOrNull()
     }
 
-    val bitmapCache = remember(filePath) {
-        // Bounded to 3 pages to keep RAM usage crisp on 2GB devices
-        object : LruCache<Int, Bitmap>(3) {
-            override fun entryRemoved(evicted: Boolean, key: Int?, oldValue: Bitmap?, newValue: Bitmap?) {
-                // Avoid recycling actively displayed bitmap prematurely
-            }
-        }
-    }
+    val bitmapCache = remember(filePath) { LruCache<Int, Bitmap>(3) }
 
     DisposableEffect(rendererHolder) {
         pageCount = rendererHolder?.second?.pageCount ?: 0
@@ -123,9 +121,11 @@ fun PdfViewerScreen(
                     renderer.openPage(currentPage).use { page ->
                         val maxWidth = 1440
                         val ratio = maxWidth.toFloat() / page.width.coerceAtLeast(1)
-                        val w = maxWidth
-                        val h = (page.height * ratio).toInt().coerceIn(200, 2800)
-                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        val bitmap = Bitmap.createBitmap(
+                            maxWidth,
+                            (page.height * ratio).toInt().coerceIn(200, 2800),
+                            Bitmap.Config.ARGB_8888
+                        )
                         bitmap.eraseColor(android.graphics.Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         bitmap
@@ -145,50 +145,33 @@ fun PdfViewerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.groupedBackground)
+            .background(palette.canvas)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.cardSurface)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (pageCount > 0) {
-                    Text(
-                        "Page ${currentPage + 1} of $pageCount",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryLabel
-                    )
-                }
-            }
-            val fileItem = remember(filePath) {
-                FileItem(
-                    id = filePath, name = file.name, path = filePath, uriString = "",
-                    parentPath = file.parent ?: "/", isDirectory = false, sizeBytes = file.length(),
-                    lastModifiedMillis = file.lastModified(), mimeType = "application/pdf",
-                    extension = "pdf", category = FileClassifier.classifyCategory(file.name, false),
-                    kind = FileClassifier.classifyKind(file.name, false)
+        LuxTopBar(
+            title = file.name,
+            subtitle = if (pageCount > 0) "Page ${currentPage + 1} of $pageCount" else "PDF Document",
+            onBack = onBack,
+            actions = {
+                LuxIconCircleButton(
+                    icon = Icons.Outlined.Share,
+                    contentDescription = "Share PDF",
+                    onClick = { ExternalOpener.shareFiles(context, listOf(fileItem))?.let(onShowMessage) },
+                    size = 40.dp
+                )
+                LuxIconCircleButton(
+                    icon = Icons.Outlined.OpenInNew,
+                    contentDescription = "Open externally",
+                    onClick = { ExternalOpener.openWithExternalApp(context, fileItem)?.let(onShowMessage) },
+                    size = 40.dp
                 )
             }
-            IconButton(onClick = { ExternalOpener.shareFiles(context, listOf(fileItem))?.let(onShowMessage) }) {
-                Icon(Icons.Outlined.Share, contentDescription = "Share")
-            }
-            IconButton(onClick = { ExternalOpener.openWithExternalApp(context, fileItem)?.let(onShowMessage) }) {
-                Icon(Icons.Outlined.OpenInNew, contentDescription = "Open with")
-            }
-        }
+        )
 
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color(0xFF2B2B2E))
+                .background(Color(0xFF1F1F23))
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         val nextScale = (scale * zoom).coerceIn(1f, 4f)
@@ -199,19 +182,21 @@ fun PdfViewerScreen(
             contentAlignment = Alignment.Center
         ) {
             when {
-                errorMsg != null -> EmptyStateView(
+                errorMsg != null -> LuxEmptyState(
                     icon = Icons.Outlined.PictureAsPdf,
                     title = "Cannot display PDF",
-                    subtitle = errorMsg!!
+                    subtitle = errorMsg!!,
+                    actionLabel = "Open Externally",
+                    onAction = { ExternalOpener.openWithExternalApp(context, fileItem)?.let(onShowMessage) }
                 )
-                isLoading && currentBitmap == null -> CircularProgressIndicator(color = Color.White)
+                isLoading && currentBitmap == null -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
                 currentBitmap != null -> Image(
                     bitmap = currentBitmap!!.asImageBitmap(),
                     contentDescription = "PDF Page ${currentPage + 1}",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(10.dp)
+                        .padding(12.dp)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -223,7 +208,7 @@ fun PdfViewerScreen(
         }
 
         if (pageCount > 1) {
-            Surface(color = colors.cardSurface, tonalElevation = 4.dp) {
+            Surface(color = palette.surface) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -231,10 +216,7 @@ fun PdfViewerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        enabled = currentPage > 0,
-                        onClick = { currentPage = (currentPage - 1).coerceAtLeast(0) }
-                    ) {
+                    IconButton(enabled = currentPage > 0, onClick = { currentPage-- }) {
                         Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = "Previous page")
                     }
                     Slider(
@@ -243,17 +225,15 @@ fun PdfViewerScreen(
                         valueRange = 0f..(pageCount - 1).toFloat(),
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(
-                        enabled = currentPage < pageCount - 1,
-                        onClick = { currentPage = (currentPage + 1).coerceAtMost(pageCount - 1) }
-                    ) {
+                    IconButton(enabled = currentPage < pageCount - 1, onClick = { currentPage++ }) {
                         Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = "Next page")
                     }
-                    Surface(shape = RoundedCornerShape(12.dp), color = colors.elevatedPill) {
+                    Surface(shape = CircleShape, color = palette.surfaceMuted) {
                         Text(
                             "${currentPage + 1}/$pageCount",
                             style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            color = palette.inkPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }

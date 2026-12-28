@@ -1,6 +1,8 @@
 package com.luxfilemanager.feature.settings
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,9 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DarkMode
@@ -34,11 +36,15 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,13 +62,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.Coil
+import com.luxfilemanager.core.theme.LuxDimens
 import com.luxfilemanager.core.theme.LuxTheme
-import com.luxfilemanager.core.ui.LuxCard
+import com.luxfilemanager.core.ui.LuxSurfaceCard
+import com.luxfilemanager.core.ui.LuxTopBar
 import com.luxfilemanager.core.util.ExternalOpener
 import com.luxfilemanager.domain.model.ThemeMode
 import com.luxfilemanager.domain.model.UserPreferences
@@ -88,6 +97,7 @@ class SettingsViewModel @Inject constructor(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -95,9 +105,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
-    val colors = LuxTheme.colors
+    val palette = LuxTheme.palette
     val context = LocalContext.current
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var showPrivacySheet by remember { mutableStateOf(false) }
 
     val hasAllFilesAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Environment.isExternalStorageManager()
@@ -111,67 +122,57 @@ fun SettingsScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             }
-            onShowMessage("External storage location granted.")
+            onShowMessage("External storage connected.")
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.groupedBackground)
+            .background(palette.canvas)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-            }
-            Text("Settings", style = MaterialTheme.typography.headlineMedium)
-        }
+        LuxTopBar(title = "Settings", onBack = onBack)
 
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            contentPadding = PaddingValues(
+                horizontal = LuxDimens.ScreenHorizontal,
+                vertical = 10.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item {
-                SettingsGroupHeader("Appearance")
-                LuxCard(cornerRadius = 22.dp) {
+                GroupTitle("Appearance")
+                LuxSurfaceCard(cornerRadius = 22.dp) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SettingsIconBadge(Icons.Outlined.DarkMode, colors.accentIndigo)
+                            IconBadge(Icons.Outlined.DarkMode, palette.videosTint)
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text("Theme", style = MaterialTheme.typography.titleMedium)
+                            Text("Theme", style = MaterialTheme.typography.titleMedium, color = palette.inkPrimary)
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(colors.elevatedPill)
+                                .clip(CircleShape)
+                                .background(palette.surfaceMuted)
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             ThemeMode.entries.forEach { mode ->
                                 val selected = prefs.themeMode == mode
                                 Surface(
-                                    shape = RoundedCornerShape(11.dp),
-                                    color = if (selected) colors.cardSurface else Color.Transparent,
+                                    shape = CircleShape,
+                                    color = if (selected) palette.surface else Color.Transparent,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(11.dp))
+                                        .clip(CircleShape)
                                         .clickable { viewModel.update { it.copy(themeMode = mode) } }
                                 ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                                    Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                                         Text(
                                             text = mode.displayName,
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = if (selected) MaterialTheme.colorScheme.onSurface else colors.secondaryLabel
+                                            color = if (selected) palette.inkPrimary else palette.inkSecondary
                                         )
                                     }
                                 }
@@ -182,21 +183,21 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsGroupHeader("Browsing & Performance")
-                LuxCard(cornerRadius = 22.dp) {
+                GroupTitle("Display & Performance")
+                LuxSurfaceCard(cornerRadius = 22.dp) {
                     Column {
-                        ToggleRow(
+                        SettingSwitchRow(
                             icon = Icons.Outlined.Visibility,
-                            tint = colors.accentBlue,
+                            tint = palette.accent,
                             title = "Show hidden files",
-                            subtitle = "Display dotfiles and system folders",
+                            subtitle = "Reveal dotfiles and system folders",
                             checked = prefs.showHiddenFiles,
                             onCheckedChange = { v -> viewModel.update { it.copy(showHiddenFiles = v) } }
                         )
-                        SettingsDivider()
-                        ToggleRow(
+                        RowHairline()
+                        SettingSwitchRow(
                             icon = Icons.Outlined.GridView,
-                            tint = colors.imagesAmber,
+                            tint = palette.imagesTint,
                             title = "Default to Grid view",
                             subtitle = "Open folders as thumbnail grids",
                             checked = prefs.defaultViewMode == ViewMode.GRID,
@@ -204,30 +205,30 @@ fun SettingsScreen(
                                 viewModel.update { it.copy(defaultViewMode = if (v) ViewMode.GRID else ViewMode.LIST) }
                             }
                         )
-                        SettingsDivider()
-                        ToggleRow(
+                        RowHairline()
+                        SettingSwitchRow(
                             icon = Icons.Outlined.Memory,
-                            tint = colors.downloadsGreen,
+                            tint = palette.success,
                             title = "Compact density mode",
-                            subtitle = "Tighter rows tuned for 2GB RAM & smaller screens",
+                            subtitle = "Tighter rows ideal for budget phones",
                             checked = prefs.compactMode,
                             onCheckedChange = { v -> viewModel.update { it.copy(compactMode = v) } }
                         )
-                        SettingsDivider()
-                        ToggleRow(
+                        RowHairline()
+                        SettingSwitchRow(
                             icon = Icons.Outlined.Animation,
-                            tint = colors.videosPurple,
+                            tint = palette.videosTint,
                             title = "Reduce animations",
-                            subtitle = "Also honors system animator duration scale",
+                            subtitle = "Also honors system animator scale",
                             checked = prefs.reduceAnimations,
                             onCheckedChange = { v -> viewModel.update { it.copy(reduceAnimations = v) } }
                         )
-                        SettingsDivider()
-                        ToggleRow(
+                        RowHairline()
+                        SettingSwitchRow(
                             icon = Icons.Outlined.Vibration,
-                            tint = colors.audioRose,
+                            tint = palette.audioTint,
                             title = "Haptic feedback",
-                            subtitle = "Subtle taps on navigation and selection",
+                            subtitle = "Subtle tactile response on tabs & selection",
                             checked = prefs.hapticFeedbackEnabled,
                             onCheckedChange = { v -> viewModel.update { it.copy(hapticFeedbackEnabled = v) } }
                         )
@@ -236,31 +237,30 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsGroupHeader("Storage & Permissions")
-                LuxCard(cornerRadius = 22.dp) {
+                GroupTitle("Storage & Permissions")
+                LuxSurfaceCard(cornerRadius = 22.dp) {
                     Column {
-                        ActionRow(
+                        SettingLinkRow(
                             icon = Icons.Outlined.Security,
-                            tint = if (hasAllFilesAccess) colors.successGreen else colors.warningOrange,
+                            tint = if (hasAllFilesAccess) palette.success else palette.warning,
                             title = "All Files Access",
-                            subtitle = if (hasAllFilesAccess) "Granted for full local file management"
-                            else "Optional: needed to browse non-media folders directly",
+                            subtitle = if (hasAllFilesAccess) "Granted" else "Optional — tap to manage in Settings",
                             onClick = { ExternalOpener.openAllFilesPermissionSettings(context) }
                         )
-                        SettingsDivider()
-                        ActionRow(
+                        RowHairline()
+                        SettingLinkRow(
                             icon = Icons.Outlined.FolderOpen,
-                            tint = colors.accentBlue,
-                            title = "Add SD Card / USB OTG Folder",
-                            subtitle = "Grant persistent access via Storage Access Framework",
+                            tint = palette.accent,
+                            title = "Connect SD Card / USB OTG",
+                            subtitle = "Grant persistent Storage Access Framework folder",
                             onClick = { safLauncher.launch(null) }
                         )
-                        SettingsDivider()
-                        ActionRow(
+                        RowHairline()
+                        SettingLinkRow(
                             icon = Icons.Outlined.CleaningServices,
-                            tint = colors.archivesSlate,
+                            tint = palette.archivesTint,
                             title = "Clear Thumbnail Cache",
-                            subtitle = "Free temporary image & video preview memory",
+                            subtitle = "Release decoded preview memory",
                             onClick = {
                                 Coil.imageLoader(context).memoryCache?.clear()
                                 onShowMessage("Thumbnail cache cleared.")
@@ -271,40 +271,79 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsGroupHeader("Privacy & About")
-                LuxCard(cornerRadius = 22.dp) {
+                GroupTitle("Privacy & About")
+                LuxSurfaceCard(cornerRadius = 22.dp) {
                     Column {
-                        ActionRow(
+                        SettingLinkRow(
                             icon = Icons.Outlined.Lock,
-                            tint = colors.successGreen,
+                            tint = palette.success,
                             title = "100% Local & Private",
-                            subtitle = "Lux File Manager requests no INTERNET permission. Your files never leave your device.",
-                            onClick = {}
+                            subtitle = "No INTERNET permission — view live audit",
+                            onClick = { showPrivacySheet = true }
                         )
-                        SettingsDivider()
-                        ActionRow(
+                        RowHairline()
+                        SettingLinkRow(
                             icon = Icons.Outlined.Info,
-                            tint = colors.accentBlue,
-                            title = "Lux File Manager v1.0.0",
-                            subtitle = "Tap to view open-source licenses",
+                            tint = palette.accent,
+                            title = "Lux Files v1.0.0",
+                            subtitle = "View open-source licenses",
                             onClick = { showLicensesDialog = true }
                         )
                     }
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(100.dp)) }
+            item { Spacer(modifier = Modifier.height(60.dp)) }
+        }
+    }
+
+    if (showPrivacySheet) {
+        val hasImages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+
+        ModalBottomSheet(
+            onDismissRequest = { showPrivacySheet = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 22.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Privacy & Permission Audit", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Lux Files declares no INTERNET permission. Your files, checksums, and indexes stay strictly on this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.inkSecondary
+                )
+                PrivacyStatusRow("Network access", "Blocked (no permission)", true)
+                PrivacyStatusRow("All Files Access", if (hasAllFilesAccess) "Granted" else "Not granted", hasAllFilesAccess)
+                PrivacyStatusRow("Media Library", if (hasImages) "Granted" else "Limited / Not granted", hasImages)
+                PrivacyStatusRow("Notifications", if (hasNotif) "Granted" else "Not granted", hasNotif)
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(
+                    shape = CircleShape,
+                    onClick = { showPrivacySheet = false },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Done") }
+            }
         }
     }
 
     if (showLicensesDialog) {
         AlertDialog(
             onDismissRequest = { showLicensesDialog = false },
+            containerColor = palette.surface,
             title = { Text("Open Source Components") },
             text = {
                 Text(
-                    "Built with:\n" +
-                        "• Kotlin & Jetpack Compose (Apache 2.0)\n" +
+                    "• Kotlin & Jetpack Compose (Apache 2.0)\n" +
                         "• AndroidX Media3 / ExoPlayer (Apache 2.0)\n" +
                         "• Hilt, Room & DataStore (Apache 2.0)\n" +
                         "• Coil Image Loader (Apache 2.0)\n" +
@@ -322,39 +361,64 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsGroupHeader(text: String) {
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = LuxTheme.colors.secondaryLabel,
-        modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)
-    )
-}
-
-@Composable
-private fun SettingsIconBadge(icon: ImageVector, tint: Color) {
-    Box(
+private fun PrivacyStatusRow(label: String, status: String, ok: Boolean) {
+    val palette = LuxTheme.palette
+    Row(
         modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(tint.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceMuted)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+        Column {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = palette.inkPrimary)
+            Text(status, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
+        }
+        Icon(
+            Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = if (ok) palette.success else palette.inkTertiary,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
 @Composable
-private fun SettingsDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 62.dp, end = 16.dp),
-        thickness = 0.6.dp,
-        color = LuxTheme.colors.subtleDivider
+private fun GroupTitle(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = LuxTheme.palette.inkSecondary,
+        modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)
     )
 }
 
 @Composable
-private fun ToggleRow(
+private fun IconBadge(icon: ImageVector, tint: Color) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.11f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun RowHairline() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+        thickness = 0.55.dp,
+        color = LuxTheme.palette.hairline
+    )
+}
+
+@Composable
+private fun SettingSwitchRow(
     icon: ImageVector,
     tint: Color,
     title: String,
@@ -369,18 +433,18 @@ private fun ToggleRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingsIconBadge(icon, tint)
+        IconBadge(icon, tint)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LuxTheme.colors.secondaryLabel)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = LuxTheme.palette.inkPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LuxTheme.palette.inkSecondary)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun ActionRow(
+private fun SettingLinkRow(
     icon: ImageVector,
     tint: Color,
     title: String,
@@ -394,11 +458,12 @@ private fun ActionRow(
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingsIconBadge(icon, tint)
+        IconBadge(icon, tint)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LuxTheme.colors.secondaryLabel)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = LuxTheme.palette.inkPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LuxTheme.palette.inkSecondary)
         }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = LuxTheme.palette.inkTertiary, modifier = Modifier.size(18.dp))
     }
 }

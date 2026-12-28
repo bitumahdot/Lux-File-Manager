@@ -23,227 +23,257 @@ import androidx.compose.ui.unit.sp
 import com.luxfilemanager.domain.model.ThemeMode
 
 @Immutable
-data class LuxExtendedColors(
-    val groupedBackground: Color,
-    val cardSurface: Color,
-    val elevatedPill: Color,
-    val subtleDivider: Color,
-    val secondaryLabel: Color,
-    val tertiaryLabel: Color,
-    val accentBlue: Color,
-    val accentIndigo: Color,
-    val folderBlue: Color,
-    val imagesAmber: Color,
-    val videosPurple: Color,
-    val audioRose: Color,
-    val downloadsGreen: Color,
-    val apksTeal: Color,
-    val archivesSlate: Color,
-    val destructiveRed: Color,
-    val warningOrange: Color,
-    val successGreen: Color,
-    val shimmerBase: Color,
-    val shimmerHighlight: Color,
-    val navBarSurface: Color,
-    val navBarBorder: Color
+data class LuxPalette(
+    val isDark: Boolean,
+    val canvas: Color,
+    val surface: Color,
+    val surfaceMuted: Color,
+    val surfaceTonal: Color,
+    val hairline: Color,
+    val inkPrimary: Color,
+    val inkSecondary: Color,
+    val inkTertiary: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val accentOn: Color,
+    val navSurface: Color,
+    val navIndicator: Color,
+    val navHairline: Color,
+    val skeleton: Color,
+    // Editorial, muted category accents (used delicately for icons only)
+    val folderTint: Color,
+    val imagesTint: Color,
+    val videosTint: Color,
+    val audioTint: Color,
+    val docsTint: Color,
+    val downloadsTint: Color,
+    val apksTint: Color,
+    val archivesTint: Color,
+    val success: Color,
+    val warning: Color,
+    val danger: Color
 )
 
-private val LightExtendedColors = LuxExtendedColors(
-    groupedBackground = Color(0xFFF2F2F7),
-    cardSurface = Color(0xFFFFFFFF),
-    elevatedPill = Color(0xFFEFEFF4),
-    subtleDivider = Color(0xFFE5E5EA),
-    secondaryLabel = Color(0xFF6C6C70),
-    tertiaryLabel = Color(0xFFAEAEB2),
-    accentBlue = Color(0xFF007AFF),
-    accentIndigo = Color(0xFF5856D6),
-    folderBlue = Color(0xFF42A5F5),
-    imagesAmber = Color(0xFFFF9500),
-    videosPurple = Color(0xFFAF52DE),
-    audioRose = Color(0xFFFF2D55),
-    downloadsGreen = Color(0xFF34C759),
-    apksTeal = Color(0xFF30B0C7),
-    archivesSlate = Color(0xFF636366),
-    destructiveRed = Color(0xFFFF3B30),
-    warningOrange = Color(0xFFFF9500),
-    successGreen = Color(0xFF34C759),
-    shimmerBase = Color(0xFFECECF1),
-    shimmerHighlight = Color(0xFFF7F7FA),
-    navBarSurface = Color(0xF5FFFFFF),
-    navBarBorder = Color(0x1A000000)
-)
-
-private val DarkExtendedColors = LuxExtendedColors(
-    groupedBackground = Color(0xFF000000),
-    cardSurface = Color(0xFF1C1C1E),
-    elevatedPill = Color(0xFF2C2C2E),
-    subtleDivider = Color(0xFF38383A),
-    secondaryLabel = Color(0xFF98989F),
-    tertiaryLabel = Color(0xFF636366),
-    accentBlue = Color(0xFF0A84FF),
-    accentIndigo = Color(0xFF5E5CE6),
-    folderBlue = Color(0xFF64B5F6),
-    imagesAmber = Color(0xFFFF9F0A),
-    videosPurple = Color(0xFFBF5AF2),
-    audioRose = Color(0xFFFF375F),
-    downloadsGreen = Color(0xFF30D158),
-    apksTeal = Color(0xFF40C8E0),
-    archivesSlate = Color(0xFF98989D),
-    destructiveRed = Color(0xFFFF453A),
-    warningOrange = Color(0xFFFF9F0A),
-    successGreen = Color(0xFF30D158),
-    shimmerBase = Color(0xFF242426),
-    shimmerHighlight = Color(0xFF363639),
-    navBarSurface = Color(0xF01C1C1E),
-    navBarBorder = Color(0x28FFFFFF)
-)
-
-private val LuxLightScheme = lightColorScheme(
-    primary = Color(0xFF007AFF),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE5F1FF),
-    onPrimaryContainer = Color(0xFF004088),
-    secondary = Color(0xFF5856D6),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFECEBFF),
-    onSecondaryContainer = Color(0xFF2A2773),
-    tertiary = Color(0xFF34C759),
-    onTertiary = Color.White,
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF111114),
+private val AuraLightPalette = LuxPalette(
+    isDark = false,
+    canvas = Color(0xFFF6F6F8),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF111114),
-    surfaceVariant = Color(0xFFF2F2F7),
-    onSurfaceVariant = Color(0xFF6C6C70),
-    outline = Color(0xFFD1D1D6),
-    outlineVariant = Color(0xFFE5E5EA),
-    error = Color(0xFFFF3B30),
-    onError = Color.White,
-    errorContainer = Color(0xFFFFECEA),
-    onErrorContainer = Color(0xFF93000A)
+    surfaceMuted = Color(0xFFECECF0),
+    surfaceTonal = Color(0xFFE3E4EA),
+    hairline = Color(0xFFE8E8ED),
+    inkPrimary = Color(0xFF111113),
+    inkSecondary = Color(0xFF6B6B73),
+    inkTertiary = Color(0xFF9A9AA3),
+    accent = Color(0xFF0A66FF),
+    accentSoft = Color(0xFFEAF2FF),
+    accentOn = Color.White,
+    navSurface = Color(0xFAFFFFFF),
+    navIndicator = Color(0x140A66FF),
+    navHairline = Color(0x14000000),
+    skeleton = Color(0xFFE9E9EE),
+    folderTint = Color(0xFF2563EB),
+    imagesTint = Color(0xFFD97706),
+    videosTint = Color(0xFF6D28D9),
+    audioTint = Color(0xFFE11D48),
+    docsTint = Color(0xFF0A66FF),
+    downloadsTint = Color(0xFF059669),
+    apksTint = Color(0xFF0891B2),
+    archivesTint = Color(0xFF52525B),
+    success = Color(0xFF059669),
+    warning = Color(0xFFD97706),
+    danger = Color(0xFFDC2626)
 )
 
-private val LuxDarkScheme = darkColorScheme(
-    primary = Color(0xFF0A84FF),
+private val AuraDarkPalette = LuxPalette(
+    isDark = true,
+    canvas = Color(0xFF09090B),
+    surface = Color(0xFF161619),
+    surfaceMuted = Color(0xFF232328),
+    surfaceTonal = Color(0xFF2E2E35),
+    hairline = Color(0xFF26262C),
+    inkPrimary = Color(0xFFF4F4F6),
+    inkSecondary = Color(0xFF9E9EA8),
+    inkTertiary = Color(0xFF666670),
+    accent = Color(0xFF4C9AFF),
+    accentSoft = Color(0xFF162742),
+    accentOn = Color(0xFF04142B),
+    navSurface = Color(0xF518181C),
+    navIndicator = Color(0x284C9AFF),
+    navHairline = Color(0x1FFFFFFF),
+    skeleton = Color(0xFF232328),
+    folderTint = Color(0xFF60A5FA),
+    imagesTint = Color(0xFFF59E0B),
+    videosTint = Color(0xFFA78BFA),
+    audioTint = Color(0xFFFB7185),
+    docsTint = Color(0xFF60A5FA),
+    downloadsTint = Color(0xFF34D399),
+    apksTint = Color(0xFF22D3EE),
+    archivesTint = Color(0xFFA1A1AA),
+    success = Color(0xFF34D399),
+    warning = Color(0xFFFBBF24),
+    danger = Color(0xFFF87171)
+)
+
+private val LightScheme = lightColorScheme(
+    primary = AuraLightPalette.accent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF00326B),
-    onPrimaryContainer = Color(0xFFD0E6FF),
-    secondary = Color(0xFF5E5CE6),
+    primaryContainer = AuraLightPalette.accentSoft,
+    onPrimaryContainer = Color(0xFF003B99),
+    secondary = Color(0xFF52525B),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFF262466),
-    onSecondaryContainer = Color(0xFFDEDEFF),
-    tertiary = Color(0xFF30D158),
-    onTertiary = Color(0xFF00210A),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF5F5F7),
-    surface = Color(0xFF1C1C1E),
-    onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF2C2C2E),
-    onSurfaceVariant = Color(0xFF98989F),
-    outline = Color(0xFF48484A),
-    outlineVariant = Color(0xFF38383A),
-    error = Color(0xFFFF453A),
+    secondaryContainer = AuraLightPalette.surfaceMuted,
+    onSecondaryContainer = AuraLightPalette.inkPrimary,
+    tertiary = AuraLightPalette.success,
+    onTertiary = Color.White,
+    background = AuraLightPalette.canvas,
+    onBackground = AuraLightPalette.inkPrimary,
+    surface = AuraLightPalette.surface,
+    onSurface = AuraLightPalette.inkPrimary,
+    surfaceVariant = AuraLightPalette.surfaceMuted,
+    onSurfaceVariant = AuraLightPalette.inkSecondary,
+    outline = Color(0xFFD4D4DC),
+    outlineVariant = AuraLightPalette.hairline,
+    error = AuraLightPalette.danger,
     onError = Color.White,
-    errorContainer = Color(0xFF5A1210),
-    onErrorContainer = Color(0xFFFFDAD6)
+    errorContainer = Color(0xFFFEECEC),
+    onErrorContainer = Color(0xFF7F1D1D)
 )
 
+private val DarkScheme = darkColorScheme(
+    primary = AuraDarkPalette.accent,
+    onPrimary = AuraDarkPalette.accentOn,
+    primaryContainer = AuraDarkPalette.accentSoft,
+    onPrimaryContainer = Color(0xFFD1E5FF),
+    secondary = Color(0xFFA1A1AA),
+    onSecondary = Color(0xFF111113),
+    secondaryContainer = AuraDarkPalette.surfaceMuted,
+    onSecondaryContainer = AuraDarkPalette.inkPrimary,
+    tertiary = AuraDarkPalette.success,
+    onTertiary = Color(0xFF022C22),
+    background = AuraDarkPalette.canvas,
+    onBackground = AuraDarkPalette.inkPrimary,
+    surface = AuraDarkPalette.surface,
+    onSurface = AuraDarkPalette.inkPrimary,
+    surfaceVariant = AuraDarkPalette.surfaceMuted,
+    onSurfaceVariant = AuraDarkPalette.inkSecondary,
+    outline = Color(0xFF3E3E47),
+    outlineVariant = AuraDarkPalette.hairline,
+    error = AuraDarkPalette.danger,
+    onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF3B1214),
+    onErrorContainer = Color(0xFFFECACA)
+)
+
+// Backward-compatible property names kept strictly internal to LuxTheme via aliases
 val LuxTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.6).sp
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.7).sp
     ),
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
         letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.3).sp
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.35).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 24.sp,
-        letterSpacing = (-0.2).sp
+        fontSize = 18.sp,
+        lineHeight = 23.sp,
+        letterSpacing = (-0.25).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = (-0.1).sp
+        fontSize = 15.5.sp,
+        lineHeight = 21.sp,
+        letterSpacing = (-0.15).sp
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 19.sp
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontSize = 15.sp,
+        lineHeight = 21.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 19.sp
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum"
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
+        fontSize = 13.5.sp,
         lineHeight = 18.sp
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 15.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 10.5.sp,
         lineHeight = 12.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     )
 )
 
 val LuxShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
-val LocalLuxColors = staticCompositionLocalOf { LightExtendedColors }
+@Immutable
+object LuxDimens {
+    val ScreenHorizontal = 18.dp
+    val CardPadding = 16.dp
+    val CardRadius = 22.dp
+    val RowRadius = 14.dp
+    val SectionGap = 20.dp
+    val MinTouch = 48.dp
+    val BottomNavClearance = 106.dp
+}
+
+val LocalLuxPalette = staticCompositionLocalOf { AuraLightPalette }
 val LocalReduceMotion = staticCompositionLocalOf { false }
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
 val LocalCompactMode = staticCompositionLocalOf { false }
 
 object LuxTheme {
-    val colors: LuxExtendedColors
-        @Composable get() = LocalLuxColors.current
+    val palette: LuxPalette
+        @Composable get() = LocalLuxPalette.current
 
     val reduceMotion: Boolean
         @Composable get() = LocalReduceMotion.current
@@ -271,7 +301,7 @@ fun LuxFileManagerTheme(
     }
 
     val context = LocalContext.current
-    val systemAnimatorScale = remember(context) {
+    val systemScale = remember(context) {
         runCatching {
             Settings.Global.getFloat(
                 context.contentResolver,
@@ -280,16 +310,16 @@ fun LuxFileManagerTheme(
             )
         }.getOrDefault(1f)
     }
-    val reduceMotion = reduceAnimationsPreference || systemAnimatorScale == 0f
+    val reduceMotion = reduceAnimationsPreference || systemScale == 0f
 
     CompositionLocalProvider(
-        LocalLuxColors provides if (useDark) DarkExtendedColors else LightExtendedColors,
+        LocalLuxPalette provides if (useDark) AuraDarkPalette else AuraLightPalette,
         LocalReduceMotion provides reduceMotion,
         LocalHapticsEnabled provides hapticsEnabled,
         LocalCompactMode provides compactMode
     ) {
         MaterialTheme(
-            colorScheme = if (useDark) LuxDarkScheme else LuxLightScheme,
+            colorScheme = if (useDark) DarkScheme else LightScheme,
             typography = LuxTypography,
             shapes = LuxShapes,
             content = content

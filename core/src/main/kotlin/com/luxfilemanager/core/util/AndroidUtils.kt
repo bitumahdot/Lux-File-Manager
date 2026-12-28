@@ -14,43 +14,74 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Zero-allocation-per-frame date formatter using ThreadLocal formatters.
+ * Prevents SimpleDateFormat & Calendar churn during 90/120 FPS list scrolling.
+ */
 object DateFormatterUtil {
+    private val timeFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("h:mm a", Locale.getDefault())
+    }
+    private val monthDayFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM d", Locale.getDefault())
+    }
+    private val fullShortFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+    }
+    private val fullDateFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault())
+    }
+
+    @Volatile
+    private var cachedDayKey: Long = -1L
+    @Volatile
+    private var todayStartMillis: Long = 0L
+    @Volatile
+    private var yesterdayStartMillis: Long = 0L
+    @Volatile
+    private var yearStartMillis: Long = 0L
+
+    private fun refreshDayBoundaries(nowMillis: Long) {
+        val dayKey = nowMillis / 60_000L // refresh at most once per minute
+        if (dayKey == cachedDayKey) return
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMillis
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        todayStartMillis = cal.timeInMillis
+        yesterdayStartMillis = todayStartMillis - 86_400_000L
+        cal.set(Calendar.DAY_OF_YEAR, 1)
+        yearStartMillis = cal.timeInMillis
+        cachedDayKey = dayKey
+    }
+
     fun formatRelativeDate(millis: Long): String {
         if (millis <= 0L) return "Unknown date"
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply { timeInMillis = millis }
-        val sameYear = now.get(Calendar.YEAR) == target.get(Calendar.YEAR)
-        val sameDay = sameYear && now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
-        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val isYesterday = yesterday.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-            yesterday.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
-
-        val timeFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
+        refreshDayBoundaries(System.currentTimeMillis())
         return when {
-            sameDay -> "Today, ${timeFmt.format(Date(millis))}"
-            isYesterday -> "Yesterday, ${timeFmt.format(Date(millis))}"
-            sameYear -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(millis))
-            else -> SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(millis))
+            millis >= todayStartMillis -> "Today, ${timeFmt.get()!!.format(Date(millis))}"
+            millis >= yesterdayStartMillis -> "Yesterday"
+            millis >= yearStartMillis -> monthDayFmt.get()!!.format(Date(millis))
+            else -> fullShortFmt.get()!!.format(Date(millis))
         }
     }
 
     fun formatFullDate(millis: Long): String {
         if (millis <= 0L) return "Unknown"
-        return SimpleDateFormat("MMM d, yyyy • h:mm:ss a", Locale.getDefault()).format(Date(millis))
+        return fullDateFmt.get()!!.format(Date(millis))
     }
 
     fun bucketLabel(millis: Long): String {
         if (millis <= 0L) return "Older"
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply { timeInMillis = millis }
-        val diffDays = ((now.timeInMillis - millis) / (1000L * 60L * 60L * 24L)).coerceAtLeast(0L)
+        val now = System.currentTimeMillis()
+        refreshDayBoundaries(now)
         return when {
-            now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR) -> "Today"
-            diffDays == 1L || (now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) - target.get(Calendar.DAY_OF_YEAR) == 1) -> "Yesterday"
-            diffDays < 7L -> "This Week"
-            diffDays < 30L -> "This Month"
+            millis >= todayStartMillis -> "Today"
+            millis >= yesterdayStartMillis -> "Yesterday"
+            millis >= todayStartMillis - 6L * 86_400_000L -> "This Week"
+            millis >= todayStartMillis - 29L * 86_400_000L -> "This Month"
             else -> "Older"
         }
     }
@@ -101,10 +132,10 @@ object ExternalOpener {
 
     fun shareFiles(context: Context, items: List<FileItem>): String? {
         if (items.isEmpty()) return "No files selected."
-        val uris = ArrayList<Uri>()
+        val uris = ArrayList<Uri>(items.size)
         for (item in items) {
             if (!item.isDirectory) {
-                resolveUri(context, item)?.let { uris.add(it) }
+                resolveUri(context, item)?.let(uris::add)
             }
         }
         if (uris.isEmpty()) return "Folders cannot be shared directly. Compress them into a ZIP first."
@@ -143,7 +174,7 @@ object ExternalOpener {
                 Uri.parse("package:${context.packageName}")
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             context.startActivity(permIntent)
-            return "Please allow 'Install unknown apps' for Lux File Manager, then tap Install again."
+            return "Allow 'Install unknown apps' for Lux Files, then tap Install again."
         }
         val uri = resolveFileUri(context, apkPath) ?: return "Could not prepare APK URI."
         val intent = Intent(Intent.ACTION_VIEW).apply {

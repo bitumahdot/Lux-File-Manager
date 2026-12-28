@@ -1,11 +1,6 @@
 package com.luxfilemanager.feature.home
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,19 +35,21 @@ import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,11 +57,16 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.luxfilemanager.core.theme.LuxDimens
 import com.luxfilemanager.core.theme.LuxTheme
-import com.luxfilemanager.core.ui.AnimatedStorageRing
 import com.luxfilemanager.core.ui.FileListRow
-import com.luxfilemanager.core.ui.LuxCard
-import com.luxfilemanager.core.ui.ShimmerBox
+import com.luxfilemanager.core.ui.LuxIconCircleButton
+import com.luxfilemanager.core.ui.LuxPillChip
+import com.luxfilemanager.core.ui.LuxSectionLabel
+import com.luxfilemanager.core.ui.LuxSkeleton
+import com.luxfilemanager.core.ui.LuxSkeletonList
+import com.luxfilemanager.core.ui.LuxStorageRing
+import com.luxfilemanager.core.ui.LuxSurfaceCard
 import com.luxfilemanager.domain.model.FileCategory
 import com.luxfilemanager.domain.model.FileItem
 import com.luxfilemanager.domain.model.StorageBreakdown
@@ -107,7 +110,13 @@ class HomeViewModel @Inject constructor(
         refresh()
         viewModelScope.launch {
             metadataRepository.observeFavoriteItems().collectLatest { favs ->
-                _uiState.update { it.copy(favorites = favs) }
+                val favPaths = favs.mapTo(HashSet(favs.size)) { it.path }
+                _uiState.update { state ->
+                    state.copy(
+                        favorites = favs,
+                        recentFiles = state.recentFiles.map { it.copy(isFavorite = it.path in favPaths) }
+                    )
+                }
             }
         }
     }
@@ -121,7 +130,7 @@ class HomeViewModel @Inject constructor(
                 val primaryPath = volumes.getOrNull(idx)?.path ?: "/storage/emulated/0"
                 val breakdown = storageRepository.getStorageBreakdown(primaryPath)
                 val quick = storageRepository.getQuickAccessFolders()
-                val recents = mediaStoreRepository.getRecentFiles(limit = 16)
+                val recents = mediaStoreRepository.getRecentFiles(limit = 12)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -134,7 +143,7 @@ class HomeViewModel @Inject constructor(
                 }
             }.onFailure { e ->
                 _uiState.update {
-                    it.copy(isLoading = false, errorMessage = e.message ?: "Unable to load dashboard.")
+                    it.copy(isLoading = false, errorMessage = e.message ?: "Unable to load storage summary.")
                 }
             }
         }
@@ -146,16 +155,6 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val breakdown = storageRepository.getStorageBreakdown(vol.path)
             _uiState.update { it.copy(breakdown = breakdown) }
-        }
-    }
-
-    fun toggleFavorite(item: FileItem) {
-        viewModelScope.launch {
-            metadataRepository.toggleFavorite(item)
-            val updatedRecents = _uiState.value.recentFiles.map {
-                if (it.path == item.path) it.copy(isFavorite = !it.isFavorite) else it
-            }
-            _uiState.update { it.copy(recentFiles = updatedRecents) }
         }
     }
 }
@@ -173,7 +172,7 @@ fun HomeDashboardScreen(
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val colors = LuxTheme.colors
+    val palette = LuxTheme.palette
 
     LaunchedEffect(refreshTrigger) {
         if (refreshTrigger > 0) viewModel.refresh()
@@ -182,16 +181,16 @@ fun HomeDashboardScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.groupedBackground),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .background(palette.canvas),
+        contentPadding = PaddingValues(top = 12.dp, bottom = LuxDimens.BottomNavClearance),
+        verticalArrangement = Arrangement.spacedBy(LuxDimens.SectionGap)
     ) {
-        // Header
-        item {
+        // Editorial Header
+        item(key = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                    .padding(horizontal = LuxDimens.ScreenHorizontal, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -199,98 +198,60 @@ fun HomeDashboardScreen(
                     Text(
                         text = "Lux Files",
                         style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = palette.inkPrimary,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "Local-first storage & media workspace",
+                        text = "Private on-device storage",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryLabel
+                        color = palette.inkSecondary
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.cardSurface,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        IconButton(onClick = { viewModel.refresh() }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.cardSurface,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                    LuxIconCircleButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh storage",
+                        onClick = { viewModel.refresh() }
+                    )
+                    LuxIconCircleButton(
+                        icon = Icons.Outlined.Settings,
+                        contentDescription = "Settings",
+                        onClick = onOpenSettings
+                    )
                 }
             }
         }
 
-        // Storage Volume Pills (when SD / OTG detected)
+        // Volume Switcher (only shown if multiple volumes exist)
         if (state.volumes.size > 1) {
-            item {
+            item(key = "volumes") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = LuxDimens.ScreenHorizontal),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(state.volumes.size) { index ->
-                        val vol = state.volumes[index]
-                        val selected = index == state.selectedVolumeIndex
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else colors.cardSurface,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { viewModel.selectVolume(index) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = when (vol.volumeType) {
-                                        StorageVolumeType.SD_CARD -> Icons.Rounded.SdStorage
-                                        StorageVolumeType.USB_OTG -> Icons.Rounded.Usb
-                                        else -> Icons.Rounded.Storage
-                                    },
-                                    contentDescription = null,
-                                    tint = if (selected) Color.White else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = vol.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                    itemsIndexed(state.volumes, key = { _, v -> v.id }) { idx, vol ->
+                        LuxPillChip(
+                            label = vol.label,
+                            selected = idx == state.selectedVolumeIndex,
+                            leadingIcon = when (vol.volumeType) {
+                                StorageVolumeType.SD_CARD -> Icons.Rounded.SdStorage
+                                StorageVolumeType.USB_OTG -> Icons.Rounded.Usb
+                                else -> Icons.Rounded.Storage
+                            },
+                            onClick = { viewModel.selectVolume(idx) }
+                        )
                     }
                 }
             }
         }
 
-        // Storage Overview Card
-        item {
+        // Hero Storage Card
+        item(key = "storage_card") {
             val activeVolume = state.volumes.getOrNull(state.selectedVolumeIndex)
-            LuxCard(
+            LuxSurfaceCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = LuxDimens.ScreenHorizontal),
                 cornerRadius = 24.dp,
                 onClick = onOpenStorageAnalyzer
             ) {
@@ -301,28 +262,31 @@ fun HomeDashboardScreen(
                             .padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ShimmerBox(modifier = Modifier.size(92.dp), cornerRadius = 46.dp)
+                        LuxSkeleton(modifier = Modifier.size(84.dp), cornerRadius = 42.dp)
                         Spacer(modifier = Modifier.width(18.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.7f).height(20.dp))
-                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.5f).height(14.dp))
-                            ShimmerBox(modifier = Modifier.fillMaxWidth().height(10.dp))
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            LuxSkeleton(modifier = Modifier.fillMaxWidth(0.6f).height(18.dp))
+                            LuxSkeleton(modifier = Modifier.fillMaxWidth(0.45f).height(12.dp))
+                            LuxSkeleton(modifier = Modifier.fillMaxWidth().height(6.dp))
                         }
                     }
                 } else {
-                    val breakdown = state.breakdown
-                    val pct = (breakdown.usedFraction * 100).toInt()
+                    val bd = state.breakdown
+                    val pct = (bd.usedFraction * 100).toInt()
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AnimatedStorageRing(
-                                usedFraction = breakdown.usedFraction,
-                                size = 94.dp,
-                                strokeWidth = 10.dp,
+                            LuxStorageRing(
+                                usedFraction = bd.usedFraction,
                                 label = "$pct%",
-                                subLabel = "used"
+                                subLabel = "used",
+                                size = 84.dp,
+                                strokeWidth = 8.dp
                             )
                             Spacer(modifier = Modifier.width(18.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -334,112 +298,118 @@ fun HomeDashboardScreen(
                                     Text(
                                         text = activeVolume?.label ?: "Internal Storage",
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = palette.inkPrimary
                                     )
                                     Icon(
                                         imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = "Analyze",
-                                        tint = colors.tertiaryLabel,
+                                        contentDescription = "Open storage analyzer",
+                                        tint = palette.inkTertiary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = "${FileFormatter.formatBytes(breakdown.usedBytes)} of ${FileFormatter.formatBytes(breakdown.totalBytes)}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = "${FileFormatter.formatBytes(bd.usedBytes)} of ${FileFormatter.formatBytes(bd.totalBytes)}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = palette.inkPrimary
                                 )
                                 Text(
-                                    text = "${FileFormatter.formatBytes(breakdown.freeBytes)} available",
+                                    text = "${FileFormatter.formatBytes(bd.freeBytes)} available",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.secondaryLabel
+                                    color = palette.inkSecondary
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
-                                // Segmented breakdown bar
-                                StorageSegmentedBar(breakdown = breakdown)
+                                CleanSegmentedUsageBar(breakdown = bd)
                             }
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
+                        HorizontalDivider(color = palette.hairline, thickness = 0.6.dp)
+                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            LegendDot("Images", colors.imagesAmber, breakdown.statFor(FileCategory.IMAGES).sizeBytes)
-                            LegendDot("Videos", colors.videosPurple, breakdown.statFor(FileCategory.VIDEOS).sizeBytes)
-                            LegendDot("Audio", colors.audioRose, breakdown.statFor(FileCategory.AUDIO).sizeBytes)
-                            LegendDot("Docs", colors.accentBlue, breakdown.statFor(FileCategory.DOCUMENTS).sizeBytes)
+                            StorageStatItem("Images", palette.imagesTint, bd.statFor(FileCategory.IMAGES).sizeBytes)
+                            StorageStatItem("Videos", palette.videosTint, bd.statFor(FileCategory.VIDEOS).sizeBytes)
+                            StorageStatItem("Audio", palette.audioTint, bd.statFor(FileCategory.AUDIO).sizeBytes)
+                            StorageStatItem("Docs", palette.docsTint, bd.statFor(FileCategory.DOCUMENTS).sizeBytes)
                         }
                     }
                 }
             }
         }
 
-        // Category Quick Chips Grid
-        item {
-            SectionTitle(title = "Categories", modifier = Modifier.padding(horizontal = 20.dp))
-            Spacer(modifier = Modifier.height(10.dp))
-            val categoryItems = listOf(
-                Triple(FileCategory.IMAGES, Icons.Outlined.Image, colors.imagesAmber),
-                Triple(FileCategory.VIDEOS, Icons.Outlined.VideoFile, colors.videosPurple),
-                Triple(FileCategory.AUDIO, Icons.Outlined.AudioFile, colors.audioRose),
-                Triple(FileCategory.DOCUMENTS, Icons.Outlined.Description, colors.accentBlue),
-                Triple(FileCategory.DOWNLOADS, Icons.Outlined.Download, colors.downloadsGreen),
-                Triple(FileCategory.APKS, Icons.Outlined.Android, colors.apksTeal),
-                Triple(FileCategory.ARCHIVES, Icons.Outlined.FolderZip, colors.archivesSlate)
-            )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(categoryItems) { (category, icon, tint) ->
-                    val stat = state.breakdown.statFor(category)
-                    CategoryDashboardPill(
-                        label = category.displayName,
-                        subtitle = "${stat.count} • ${FileFormatter.formatBytes(stat.sizeBytes)}",
-                        icon = icon,
-                        tint = tint,
-                        onClick = { onOpenCategory(category) }
+        // Category Horizontal Pills
+        item(key = "categories_strip") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LuxSectionLabel(
+                    text = "Library",
+                    modifier = Modifier.padding(horizontal = LuxDimens.ScreenHorizontal)
+                )
+                val entries = remember(palette) {
+                    listOf(
+                        Triple(FileCategory.IMAGES, Icons.Outlined.Image, palette.imagesTint),
+                        Triple(FileCategory.VIDEOS, Icons.Outlined.VideoFile, palette.videosTint),
+                        Triple(FileCategory.AUDIO, Icons.Outlined.AudioFile, palette.audioTint),
+                        Triple(FileCategory.DOCUMENTS, Icons.Outlined.Description, palette.docsTint),
+                        Triple(FileCategory.DOWNLOADS, Icons.Outlined.Download, palette.downloadsTint),
+                        Triple(FileCategory.APKS, Icons.Outlined.Android, palette.apksTint),
+                        Triple(FileCategory.ARCHIVES, Icons.Outlined.FolderZip, palette.archivesTint)
                     )
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = LuxDimens.ScreenHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(entries, key = { it.first.name }) { (category, icon, tint) ->
+                        val stat = state.breakdown.statFor(category)
+                        LibraryTileCard(
+                            label = category.displayName,
+                            countText = "${stat.count} items",
+                            icon = icon,
+                            tint = tint,
+                            onClick = { onOpenCategory(category) }
+                        )
+                    }
                 }
             }
         }
 
-        // Quick Access Folders
+        // Quick Access 2-Column Grid
         if (state.quickFolders.isNotEmpty()) {
-            item {
-                SectionTitle(title = "Quick Access", modifier = Modifier.padding(horizontal = 20.dp))
-                Spacer(modifier = Modifier.height(10.dp))
+            item(key = "quick_access") {
                 Column(
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = LuxDimens.ScreenHorizontal),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    state.quickFolders.chunked(2).forEach { rowItems ->
+                    LuxSectionLabel(text = "Quick Access")
+                    state.quickFolders.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            rowItems.forEach { folder ->
-                                LuxCard(
+                            pair.forEach { folder ->
+                                LuxSurfaceCard(
                                     modifier = Modifier.weight(1f),
                                     cornerRadius = 18.dp,
                                     onClick = { onOpenFolder(folder.path) }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(11.dp))
-                                                .background(colors.folderBlue.copy(alpha = 0.14f)),
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(palette.accentSoft),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Folder,
                                                 contentDescription = null,
-                                                tint = colors.folderBlue,
-                                                modifier = Modifier.size(21.dp)
+                                                tint = palette.folderTint,
+                                                modifier = Modifier.size(19.dp)
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
@@ -447,59 +417,59 @@ fun HomeDashboardScreen(
                                             Text(
                                                 text = folder.name,
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = palette.inkPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = "${folder.childCount} items",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = colors.secondaryLabel
+                                                color = palette.inkSecondary
                                             )
                                         }
                                     }
                                 }
                             }
-                            if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
 
-        // Favorites Row
-        item {
-            AnimatedVisibility(visible = state.favorites.isNotEmpty()) {
-                Column {
-                    SectionTitle(
-                        title = "Favorites",
-                        modifier = Modifier.padding(horizontal = 20.dp)
+        // Favorites Strip
+        if (state.favorites.isNotEmpty()) {
+            item(key = "favorites") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LuxSectionLabel(
+                        text = "Favorites",
+                        modifier = Modifier.padding(horizontal = LuxDimens.ScreenHorizontal)
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        contentPadding = PaddingValues(horizontal = LuxDimens.ScreenHorizontal),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(state.favorites.take(12), key = { it.path }) { fav ->
-                            LuxCard(
-                                modifier = Modifier.width(156.dp),
+                            LuxSurfaceCard(
+                                modifier = Modifier.width(154.dp),
                                 cornerRadius = 18.dp,
                                 onClick = { if (fav.isDirectory) onOpenFolder(fav.path) else onOpenFile(fav) }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Star,
                                         contentDescription = null,
-                                        tint = colors.warningOrange,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = palette.warning,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = fav.name,
                                         style = MaterialTheme.typography.titleSmall,
+                                        color = palette.inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -511,83 +481,52 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Recent Files Section
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Recent Files Grouped Card
+        item(key = "recents") {
+            Column(
+                modifier = Modifier.padding(horizontal = LuxDimens.ScreenHorizontal),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SectionTitle(title = "Recent Files")
-                Text(
-                    text = "See All",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onSeeAllRecents)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                LuxSectionLabel(
+                    text = "Recents",
+                    actionLabel = "See All",
+                    onAction = onSeeAllRecents
                 )
-            }
-        }
-
-        item {
-            LuxCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                cornerRadius = 22.dp
-            ) {
-                if (state.isLoading && state.recentFiles.isEmpty()) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        repeat(4) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                ShimmerBox(modifier = Modifier.size(46.dp), cornerRadius = 12.dp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.65f).height(14.dp))
-                                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.4f).height(10.dp))
-                                }
-                            }
-                        }
-                    }
-                } else if (state.recentFiles.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = state.errorMessage ?: "No recent files indexed yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.secondaryLabel
-                        )
-                    }
-                } else {
-                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                        state.recentFiles.take(8).forEachIndexed { idx, file ->
-                            FileListRow(
-                                item = file,
-                                isSelected = false,
-                                selectionMode = false,
-                                onClick = { onOpenFile(file) },
-                                onLongClick = { onFileMenuClick(file) },
-                                onMoreClick = { onFileMenuClick(file) }
+                LuxSurfaceCard(cornerRadius = 22.dp) {
+                    when {
+                        state.isLoading && state.recentFiles.isEmpty() -> LuxSkeletonList(rows = 4)
+                        state.recentFiles.isEmpty() -> Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(26.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = state.errorMessage ?: "No recent files indexed yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.inkSecondary
                             )
-                            if (idx < minOf(state.recentFiles.size, 8) - 1) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 70.dp, end = 16.dp)
-                                        .height(0.6.dp)
-                                        .background(colors.subtleDivider)
-                                )
+                        }
+                        else -> {
+                            val shown = state.recentFiles.take(8)
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                shown.forEachIndexed { idx, file ->
+                                    FileListRow(
+                                        item = file,
+                                        isSelected = false,
+                                        selectionMode = false,
+                                        onClick = { onOpenFile(file) },
+                                        onLongClick = { onFileMenuClick(file) },
+                                        onMoreClick = { onFileMenuClick(file) }
+                                    )
+                                    if (idx < shown.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 71.dp, end = 16.dp),
+                                            thickness = 0.55.dp,
+                                            color = palette.hairline
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -598,108 +537,81 @@ fun HomeDashboardScreen(
 }
 
 @Composable
-private fun StorageSegmentedBar(breakdown: StorageBreakdown) {
-    val colors = LuxTheme.colors
-    val reduceMotion = LuxTheme.reduceMotion
+private fun CleanSegmentedUsageBar(breakdown: StorageBreakdown) {
+    val palette = LuxTheme.palette
     val total = breakdown.totalBytes.coerceAtLeast(1L).toFloat()
-    val segments = listOf(
-        colors.imagesAmber to (breakdown.statFor(FileCategory.IMAGES).sizeBytes / total),
-        colors.videosPurple to (breakdown.statFor(FileCategory.VIDEOS).sizeBytes / total),
-        colors.audioRose to (breakdown.statFor(FileCategory.AUDIO).sizeBytes / total),
-        colors.accentBlue to (breakdown.statFor(FileCategory.DOCUMENTS).sizeBytes / total)
-    )
+    val imgF = (breakdown.statFor(FileCategory.IMAGES).sizeBytes / total).coerceIn(0f, 1f)
+    val vidF = (breakdown.statFor(FileCategory.VIDEOS).sizeBytes / total).coerceIn(0f, 1f)
+    val audF = (breakdown.statFor(FileCategory.AUDIO).sizeBytes / total).coerceIn(0f, 1f)
+    val docF = (breakdown.statFor(FileCategory.DOCUMENTS).sizeBytes / total).coerceIn(0f, 1f)
+    val restF = (1f - (imgF + vidF + audF + docF)).coerceAtLeast(0.01f)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(8.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(colors.elevatedPill)
+            .height(6.dp)
+            .clip(CircleShape)
+            .background(palette.surfaceMuted),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        segments.forEach { (color, rawFrac) ->
-            val animFrac by animateFloatAsState(
-                targetValue = rawFrac.coerceIn(0f, 1f),
-                animationSpec = tween(if (reduceMotion) 0 else 750, easing = FastOutSlowInEasing),
-                label = "segBar"
-            )
-            if (animFrac > 0.004f) {
-                Box(
-                    modifier = Modifier
-                        .weight(animFrac)
-                        .height(8.dp)
-                        .background(color)
-                )
-            }
-        }
-        val used = segments.sumOf { it.second.toDouble() }.toFloat().coerceIn(0f, 1f)
-        val remainder = (1f - used).coerceAtLeast(0.01f)
-        Spacer(modifier = Modifier.weight(remainder))
+        if (imgF > 0.005f) Box(Modifier.weight(imgF).height(6.dp).background(palette.imagesTint))
+        if (vidF > 0.005f) Box(Modifier.weight(vidF).height(6.dp).background(palette.videosTint))
+        if (audF > 0.005f) Box(Modifier.weight(audF).height(6.dp).background(palette.audioTint))
+        if (docF > 0.005f) Box(Modifier.weight(docF).height(6.dp).background(palette.docsTint))
+        Spacer(Modifier.weight(restF))
     }
 }
 
 @Composable
-private fun LegendDot(label: String, color: Color, sizeBytes: Long) {
-    val colors = LuxTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+private fun StorageStatItem(label: String, dotColor: Color, sizeBytes: Long) {
+    val palette = LuxTheme.palette
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
         Column {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.secondaryLabel)
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
             Text(
                 text = FileFormatter.formatBytes(sizeBytes),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface
+                color = palette.inkPrimary
             )
         }
     }
 }
 
 @Composable
-private fun CategoryDashboardPill(
+private fun LibraryTileCard(
     label: String,
-    subtitle: String,
+    countText: String,
     icon: ImageVector,
     tint: Color,
     onClick: () -> Unit
 ) {
-    val colors = LuxTheme.colors
-    LuxCard(
-        modifier = Modifier.width(126.dp),
-        cornerRadius = 20.dp,
+    val palette = LuxTheme.palette
+    LuxSurfaceCard(
+        modifier = Modifier.width(114.dp),
+        cornerRadius = 18.dp,
         onClick = onClick
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
-            }
-            Spacer(modifier = Modifier.height(10.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(23.dp)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = palette.inkPrimary,
                 maxLines = 1
             )
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.secondaryLabel,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = countText,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.inkSecondary,
+                maxLines = 1
             )
         }
     }
-}
-
-@Composable
-private fun SectionTitle(title: String, modifier: Modifier = Modifier) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = modifier
-    )
 }

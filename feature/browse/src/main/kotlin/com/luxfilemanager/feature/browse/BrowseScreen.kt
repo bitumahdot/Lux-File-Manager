@@ -6,13 +6,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +34,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -56,7 +59,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
@@ -69,22 +72,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -108,14 +107,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.luxfilemanager.core.motion.LuxMotion
+import com.luxfilemanager.core.motion.luxPressScale
+import com.luxfilemanager.core.theme.LuxDimens
 import com.luxfilemanager.core.theme.LuxTheme
-import com.luxfilemanager.core.ui.EmptyStateView
 import com.luxfilemanager.core.ui.FileGridCard
 import com.luxfilemanager.core.ui.FileListRow
-import com.luxfilemanager.core.ui.LuxCard
+import com.luxfilemanager.core.ui.FileThumbnailBadge
+import com.luxfilemanager.core.ui.LuxEmptyState
+import com.luxfilemanager.core.ui.LuxIconCircleButton
+import com.luxfilemanager.core.ui.LuxPillChip
 import com.luxfilemanager.core.ui.LuxPillSearchBar
+import com.luxfilemanager.core.ui.LuxSkeletonList
+import com.luxfilemanager.core.ui.LuxSurfaceCard
+import com.luxfilemanager.core.ui.LuxTopBar
 import com.luxfilemanager.core.ui.OperationProgressBanner
-import com.luxfilemanager.core.ui.ShimmerBox
 import com.luxfilemanager.core.util.DateFormatterUtil
 import com.luxfilemanager.core.util.ExternalOpener
 import com.luxfilemanager.domain.model.ArchiveFormat
@@ -142,6 +148,7 @@ import com.luxfilemanager.domain.usecase.FileFormatter
 import com.luxfilemanager.domain.usecase.FileSortUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -178,11 +185,6 @@ data class BrowseUiState(
     val propertiesHashProgress: Float = 0f
 ) {
     val selectionMode: Boolean get() = selectedIds.isNotEmpty()
-    val displayedItems: List<FileItem>
-        get() {
-            val base = searchResults ?: rawItems
-            return FileSortUseCase(base, sortOption, sortDirection, foldersFirst = true)
-        }
 }
 
 @HiltViewModel
@@ -326,7 +328,7 @@ class BrowseViewModel @Inject constructor(
             return
         }
         searchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(220)
+            delay(200)
             metadataRepository.saveSearchQuery(query)
             when (val res = fileRepository.search(_uiState.value.currentPath, query, _uiState.value.showHidden)) {
                 is OperationResult.Success -> _uiState.update { it.copy(searchResults = res.data) }
@@ -338,26 +340,20 @@ class BrowseViewModel @Inject constructor(
     fun toggleShowHidden() {
         val next = !_uiState.value.showHidden
         _uiState.update { it.copy(showHidden = next) }
-        viewModelScope.launch {
-            preferencesRepository.update { it.copy(showHiddenFiles = next) }
-        }
+        viewModelScope.launch { preferencesRepository.update { it.copy(showHiddenFiles = next) } }
         refresh()
     }
 
     fun toggleViewMode() {
         val next = if (_uiState.value.viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
         _uiState.update { it.copy(viewMode = next) }
-        viewModelScope.launch {
-            preferencesRepository.update { it.copy(defaultViewMode = next) }
-        }
+        viewModelScope.launch { preferencesRepository.update { it.copy(defaultViewMode = next) } }
     }
 
     fun updateSort(option: SortOption, direction: SortDirection) {
         _uiState.update { it.copy(sortOption = option, sortDirection = direction) }
         viewModelScope.launch {
-            preferencesRepository.update {
-                it.copy(defaultSortOption = option, defaultSortDirection = direction)
-            }
+            preferencesRepository.update { it.copy(defaultSortOption = option, defaultSortDirection = direction) }
         }
     }
 
@@ -368,20 +364,11 @@ class BrowseViewModel @Inject constructor(
         }
     }
 
-    fun selectAll() {
-        _uiState.update { state ->
-            state.copy(selectedIds = state.displayedItems.map { it.id }.toSet())
-        }
+    fun selectAll(currentList: List<FileItem>) {
+        _uiState.update { it.copy(selectedIds = currentList.map { f -> f.id }.toSet()) }
     }
 
-    fun clearSelection() {
-        _uiState.update { it.copy(selectedIds = emptySet()) }
-    }
-
-    fun selectedItems(): List<FileItem> {
-        val ids = _uiState.value.selectedIds
-        return _uiState.value.displayedItems.filter { it.id in ids }
-    }
+    fun clearSelection() = _uiState.update { it.copy(selectedIds = emptySet()) }
 
     fun createFolder(name: String) {
         viewModelScope.launch {
@@ -392,7 +379,7 @@ class BrowseViewModel @Inject constructor(
             }
             when (res) {
                 is OperationResult.Success -> {
-                    _uiState.update { it.copy(infoMessage = "Folder '${res.data.name}' created.") }
+                    _uiState.update { it.copy(infoMessage = "Created '${res.data.name}'.") }
                     refresh()
                 }
                 is OperationResult.Error -> _uiState.update { it.copy(errorMessage = res.message) }
@@ -417,20 +404,18 @@ class BrowseViewModel @Inject constructor(
             it.copy(
                 clipboard = ClipboardState(items = items, action = action, sourcePath = it.currentPath),
                 selectedIds = emptySet(),
-                infoMessage = "${items.size} item(s) ready to ${if (action == ClipboardAction.COPY) "copy" else "move"}. Navigate to destination and tap Paste."
+                infoMessage = "${items.size} item(s) staged. Navigate to destination and tap Paste."
             )
         }
     }
 
-    fun clearClipboard() {
-        _uiState.update { it.copy(clipboard = ClipboardState()) }
-    }
+    fun clearClipboard() = _uiState.update { it.copy(clipboard = ClipboardState()) }
 
     fun pasteHere() {
         val clip = _uiState.value.clipboard
         if (clip.isEmpty || _uiState.value.isSafMode) {
             if (_uiState.value.isSafMode) {
-                _uiState.update { it.copy(errorMessage = "Direct paste is currently supported on internal/local folders.") }
+                _uiState.update { it.copy(errorMessage = "Direct paste is supported on internal/local storage folders.") }
             }
             return
         }
@@ -455,8 +440,8 @@ class BrowseViewModel @Inject constructor(
                         }
                         refresh()
                     }
-                    is OperationResult.Error -> {
-                        _uiState.update { it.copy(activeProgress = null, errorMessage = result.message) }
+                    is OperationResult.Error -> _uiState.update {
+                        it.copy(activeProgress = null, errorMessage = result.message)
                     }
                     null -> Unit
                 }
@@ -466,19 +451,14 @@ class BrowseViewModel @Inject constructor(
 
     fun cancelActiveOperation() {
         operationJob?.cancel()
-        _uiState.update { it.copy(activeProgress = null, infoMessage = "Operation cancelled.") }
+        _uiState.update { it.copy(activeProgress = null, infoMessage = "Cancelled.") }
     }
 
     fun moveToTrash(items: List<FileItem>) {
         viewModelScope.launch {
             when (val res = fileRepository.moveToTrash(items)) {
                 is OperationResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            selectedIds = emptySet(),
-                            infoMessage = "Moved ${res.data} item(s) to Trash."
-                        )
-                    }
+                    _uiState.update { it.copy(selectedIds = emptySet(), infoMessage = "Moved ${res.data} item(s) to Trash.") }
                     refresh()
                 }
                 is OperationResult.Error -> _uiState.update { it.copy(errorMessage = res.message) }
@@ -490,9 +470,7 @@ class BrowseViewModel @Inject constructor(
         viewModelScope.launch {
             when (val res = fileRepository.deletePermanently(items)) {
                 is OperationResult.Success -> {
-                    _uiState.update {
-                        it.copy(selectedIds = emptySet(), infoMessage = "Deleted ${res.data} item(s) permanently.")
-                    }
+                    _uiState.update { it.copy(selectedIds = emptySet(), infoMessage = "Deleted ${res.data} item(s) permanently.") }
                     refresh()
                 }
                 is OperationResult.Error -> _uiState.update { it.copy(errorMessage = res.message) }
@@ -513,11 +491,7 @@ class BrowseViewModel @Inject constructor(
                 when (result) {
                     is OperationResult.Success -> {
                         _uiState.update {
-                            it.copy(
-                                selectedIds = emptySet(),
-                                activeProgress = null,
-                                infoMessage = "Created archive '$fullName'."
-                            )
+                            it.copy(selectedIds = emptySet(), activeProgress = null, infoMessage = "Created '$fullName'.")
                         }
                         refresh()
                     }
@@ -541,7 +515,7 @@ class BrowseViewModel @Inject constructor(
 
     fun bookmarkCurrentFolder() {
         val state = _uiState.value
-        val name = if (state.isSafMode) "SAF Drive" else File(state.currentPath).name.ifBlank { "Storage" }
+        val name = if (state.isSafMode) "External Drive" else File(state.currentPath).name.ifBlank { "Storage" }
         viewModelScope.launch {
             metadataRepository.addBookmark(
                 BookmarkItem(
@@ -559,12 +533,7 @@ class BrowseViewModel @Inject constructor(
     fun showProperties(item: FileItem) {
         hashJob?.cancel()
         _uiState.update {
-            it.copy(
-                propertiesItem = item,
-                propertiesHash = null,
-                propertiesHashLoading = false,
-                propertiesHashProgress = 0f
-            )
+            it.copy(propertiesItem = item, propertiesHash = null, propertiesHashLoading = false, propertiesHashProgress = 0f)
         }
     }
 
@@ -605,7 +574,8 @@ fun BrowseScreen(
     viewModel: BrowseViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val colors = LuxTheme.colors
+    val palette = LuxTheme.palette
+    val reduceMotion = LuxTheme.reduceMotion
     val hapticsEnabled = LuxTheme.hapticsEnabled
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -622,8 +592,10 @@ fun BrowseScreen(
     val safLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                context.contentResolver.takePersistableUriPermission(uri, flags)
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
             }
             viewModel.openPath(uri.toString(), isSaf = true)
         }
@@ -636,210 +608,182 @@ fun BrowseScreen(
     }
 
     LaunchedEffect(state.errorMessage, state.infoMessage) {
-        state.errorMessage?.let {
-            onShowMessage(it)
-            viewModel.clearMessages()
-        }
-        state.infoMessage?.let {
-            onShowMessage(it)
-            viewModel.clearMessages()
-        }
+        state.errorMessage?.let { onShowMessage(it); viewModel.clearMessages() }
+        state.infoMessage?.let { onShowMessage(it); viewModel.clearMessages() }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(colors.groupedBackground)) {
+    val displayedItems = remember(state.rawItems, state.searchResults, state.sortOption, state.sortDirection) {
+        val base = state.searchResults ?: state.rawItems
+        FileSortUseCase(base, state.sortOption, state.sortDirection, foldersFirst = true)
+    }
+    val selectedList = remember(displayedItems, state.selectedIds) {
+        if (state.selectedIds.isEmpty()) emptyList()
+        else displayedItems.filter { it.id in state.selectedIds }
+    }
+
+    val rootPath = remember { Environment.getExternalStorageDirectory().absolutePath }
+    val canGoBack = state.pathHistory.isNotEmpty() || (!state.isSafMode && state.currentPath != rootPath)
+    val folderTitle = remember(state.currentPath, state.isSafMode) {
+        if (state.isSafMode) "External Drive"
+        else File(state.currentPath).name.ifBlank { "Storage" }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(palette.canvas)) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Top bar or Selection Bar
             if (state.selectionMode) {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = palette.accentSoft,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { viewModel.clearSelection() }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear selection")
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel selection", tint = palette.accent)
                         }
                         Text(
                             text = "${state.selectedIds.size} selected",
                             style = MaterialTheme.typography.titleLarge,
+                            color = palette.inkPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { viewModel.selectAll() }) {
-                            Icon(Icons.Rounded.SelectAll, contentDescription = "Select all")
+                        IconButton(onClick = { viewModel.selectAll(displayedItems) }) {
+                            Icon(Icons.Rounded.SelectAll, contentDescription = "Select all", tint = palette.accent)
                         }
                     }
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val folderTitle = if (state.isSafMode) "External Drive"
-                    else File(state.currentPath).name.ifBlank { "Storage" }
-                    if (state.pathHistory.isNotEmpty() || state.currentPath != Environment.getExternalStorageDirectory().absolutePath) {
-                        IconButton(onClick = { viewModel.navigateUp() }) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                    Text(
-                        text = folderTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { viewModel.toggleSearch(!state.isSearchExpanded) }) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search")
-                    }
-                    IconButton(onClick = { viewModel.toggleViewMode() }) {
-                        Icon(
-                            imageVector = if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
-                            contentDescription = "Switch view"
+                LuxTopBar(
+                    title = if (canGoBack) folderTitle else "Browse",
+                    subtitle = if (canGoBack) "${displayedItems.size} items" else "On-device & external storage",
+                    onBack = if (canGoBack) ({ viewModel.navigateUp() }) else null,
+                    actions = {
+                        LuxIconCircleButton(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            onClick = { viewModel.toggleSearch(!state.isSearchExpanded) },
+                            size = 40.dp
                         )
-                    }
-                    Box {
-                        IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "More")
+                        LuxIconCircleButton(
+                            icon = if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
+                            contentDescription = "Switch layout",
+                            onClick = { viewModel.toggleViewMode() },
+                            size = 40.dp
+                        )
+                        Box {
+                            LuxIconCircleButton(
+                                icon = Icons.Rounded.MoreHoriz,
+                                contentDescription = "Folder options",
+                                onClick = { showOverflowMenu = true },
+                                size = 40.dp
+                            )
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Sort items") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null) },
+                                    onClick = { showOverflowMenu = false; showSortSheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (state.showHidden) "Hide hidden files" else "Show hidden files") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (state.showHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            null
+                                        )
+                                    },
+                                    onClick = { showOverflowMenu = false; viewModel.toggleShowHidden() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Bookmark folder") },
+                                    leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) },
+                                    onClick = { showOverflowMenu = false; viewModel.bookmarkCurrentFolder() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Connect SD / USB") },
+                                    leadingIcon = { Icon(Icons.Rounded.Usb, null) },
+                                    onClick = { showOverflowMenu = false; safLauncher.launch(null) }
+                                )
+                            }
                         }
-                        DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Sort by...") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null) },
-                                onClick = { showOverflowMenu = false; showSortSheet = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (state.showHidden) "Hide hidden files" else "Show hidden files") },
-                                leadingIcon = {
-                                    Icon(
-                                        if (state.showHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        null
-                                    )
-                                },
-                                onClick = { showOverflowMenu = false; viewModel.toggleShowHidden() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Bookmark folder") },
-                                leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) },
-                                onClick = { showOverflowMenu = false; viewModel.bookmarkCurrentFolder() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Open SD / USB via SAF") },
-                                leadingIcon = { Icon(Icons.Rounded.Usb, null) },
-                                onClick = { showOverflowMenu = false; safLauncher.launch(null) }
-                            )
-                        }
                     }
-                }
+                )
             }
 
-            // Animated Search Bar
+            // Fluid Search Expansion
             AnimatedVisibility(
                 visible = state.isSearchExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(tween(if (reduceMotion) 0 else 200, easing = LuxMotion.FluidEasing)) +
+                    fadeIn(tween(if (reduceMotion) 0 else 160)),
+                exit = shrinkVertically(tween(if (reduceMotion) 0 else 160)) +
+                    fadeOut(tween(if (reduceMotion) 0 else 120))
             ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Column(modifier = Modifier.padding(horizontal = LuxDimens.ScreenHorizontal, vertical = 4.dp)) {
                     LuxPillSearchBar(
                         query = state.searchQuery,
                         onQueryChange = { viewModel.updateSearchQuery(it) },
-                        placeholder = "Search files & folders here"
+                        placeholder = "Search files and folders here"
                     )
                     if (state.searchQuery.isBlank() && state.recentSearches.isNotEmpty()) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(vertical = 8.dp)
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp)
                         ) {
-                            items(state.recentSearches) { recent ->
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = colors.cardSurface,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable { viewModel.updateSearchQuery(recent.query) }
-                                ) {
-                                    Text(
-                                        text = recent.query,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.secondaryLabel,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
+                            items(state.recentSearches, key = { it.query }) { recent ->
+                                LuxPillChip(
+                                    label = recent.query,
+                                    selected = false,
+                                    onClick = { viewModel.updateSearchQuery(recent.query) }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Storage Volumes Pill Strip
+            // Volumes Pill Strip
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = LuxDimens.ScreenHorizontal, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(state.volumes, key = { it.id }) { vol ->
                     val isActive = !state.isSafMode && state.currentPath.startsWith(vol.path)
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (isActive) MaterialTheme.colorScheme.primary else colors.cardSurface,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { viewModel.openPath(vol.path, isSaf = false) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = when (vol.volumeType) {
-                                    StorageVolumeType.SD_CARD -> Icons.Rounded.SdStorage
-                                    StorageVolumeType.USB_OTG -> Icons.Rounded.Usb
-                                    else -> Icons.Rounded.Storage
-                                },
-                                contentDescription = null,
-                                tint = if (isActive) Color.White else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = vol.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isActive) Color.White else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                    LuxPillChip(
+                        label = vol.label,
+                        selected = isActive,
+                        leadingIcon = when (vol.volumeType) {
+                            StorageVolumeType.SD_CARD -> Icons.Rounded.SdStorage
+                            StorageVolumeType.USB_OTG -> Icons.Rounded.Usb
+                            else -> Icons.Rounded.Storage
+                        },
+                        onClick = { viewModel.openPath(vol.path, isSaf = false) }
+                    )
                 }
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.cardSurface,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { safLauncher.launch(null) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
-                            Text("SD / USB", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
+                item(key = "add_saf") {
+                    LuxPillChip(
+                        label = "SD / USB",
+                        selected = state.isSafMode,
+                        leadingIcon = Icons.Rounded.Add,
+                        onClick = { safLauncher.launch(null) }
+                    )
                 }
             }
 
             // Breadcrumbs
             if (!state.isSafMode) {
-                val rootPath = Environment.getExternalStorageDirectory().absolutePath
                 val relative = state.currentPath.removePrefix(rootPath).trim('/')
                 val crumbs = if (relative.isEmpty()) emptyList() else relative.split('/')
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = LuxDimens.ScreenHorizontal, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -847,33 +791,38 @@ fun BrowseScreen(
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (crumbs.isEmpty()) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = if (crumbs.isEmpty()) MaterialTheme.colorScheme.primary else colors.secondaryLabel,
+                        color = if (crumbs.isEmpty()) palette.accent else palette.inkSecondary,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(CircleShape)
                             .clickable { viewModel.openPath(rootPath) }
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                     var running = rootPath
                     crumbs.forEachIndexed { idx, seg ->
                         running = "$running/$seg"
                         val targetPath = running
-                        Icon(Icons.Rounded.ChevronRight, null, tint = colors.tertiaryLabel, modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = palette.inkTertiary,
+                            modifier = Modifier.size(15.dp)
+                        )
                         Text(
                             text = seg,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (idx == crumbs.lastIndex) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (idx == crumbs.lastIndex) MaterialTheme.colorScheme.primary else colors.secondaryLabel,
+                            color = if (idx == crumbs.lastIndex) palette.accent else palette.inkSecondary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .clickable { viewModel.openPath(targetPath) }
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
 
-            // Active Progress Banner
+            // Operation Progress Banner
             state.activeProgress?.let { progress ->
                 OperationProgressBanner(
                     progress = progress,
@@ -881,193 +830,171 @@ fun BrowseScreen(
                 )
             }
 
-            // Multi-select Batch Action Bar
+            // Batch Selection Action Pill Bar
             AnimatedVisibility(visible = state.selectionMode) {
-                LuxCard(
+                LuxSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    cornerRadius = 18.dp
+                        .padding(horizontal = LuxDimens.ScreenHorizontal, vertical = 6.dp),
+                    cornerRadius = 20.dp
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        val picked = viewModel.selectedItems()
-                        IconButton(onClick = { viewModel.stageClipboard(picked, ClipboardAction.COPY) }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy")
+                        IconButton(onClick = { viewModel.stageClipboard(selectedList, ClipboardAction.COPY) }) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = palette.inkPrimary)
                         }
-                        IconButton(onClick = { viewModel.stageClipboard(picked, ClipboardAction.MOVE) }) {
-                            Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = "Move")
+                        IconButton(onClick = { viewModel.stageClipboard(selectedList, ClipboardAction.MOVE) }) {
+                            Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = "Move", tint = palette.inkPrimary)
                         }
-                        IconButton(onClick = { compressTargets = picked }) {
-                            Icon(Icons.Outlined.FolderZip, contentDescription = "Compress")
+                        IconButton(onClick = { compressTargets = selectedList }) {
+                            Icon(Icons.Outlined.FolderZip, contentDescription = "Compress", tint = palette.inkPrimary)
                         }
                         IconButton(onClick = {
-                            ExternalOpener.shareFiles(context, picked)?.let(viewModel::setError)
+                            ExternalOpener.shareFiles(context, selectedList)?.let(viewModel::setError)
                         }) {
-                            Icon(Icons.Outlined.Share, contentDescription = "Share")
+                            Icon(Icons.Outlined.Share, contentDescription = "Share", tint = palette.inkPrimary)
                         }
-                        IconButton(onClick = { deleteConfirmTargets = picked }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = colors.destructiveRed)
+                        IconButton(onClick = { deleteConfirmTargets = selectedList }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = palette.danger)
                         }
                     }
                 }
             }
 
-            // Paste Floating Banner
+            // Clipboard Paste Banner
             AnimatedVisibility(visible = !state.clipboard.isEmpty) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primary,
+                    shape = CircleShape,
+                    color = palette.inkPrimary,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = LuxDimens.ScreenHorizontal, vertical = 6.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.ContentPaste, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.ContentPaste, null, tint = palette.surface, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "${state.clipboard.items.size} to ${if (state.clipboard.action == ClipboardAction.COPY) "copy" else "move"}",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
+                            color = palette.surface,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { viewModel.clearClipboard() }) {
-                            Text("Cancel", color = Color.White.copy(alpha = 0.85f))
+                            Text("Cancel", color = palette.surface.copy(alpha = 0.75f))
                         }
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color.White,
+                            shape = CircleShape,
+                            color = palette.accent,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(CircleShape)
                                 .clickable { viewModel.pasteHere() }
                         ) {
                             Text(
                                 text = "Paste Here",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                color = palette.accentOn,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Directory Contents
-            val items = state.displayedItems
+            // Main Directory List / Grid (NO SwipeToDismissBox per row = silky 90/120 FPS scrolling!)
             when {
-                state.isLoading -> Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    repeat(7) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ShimmerBox(modifier = Modifier.size(46.dp))
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                ShimmerBox(modifier = Modifier.fillMaxWidth(0.72f).height(14.dp))
-                                ShimmerBox(modifier = Modifier.fillMaxWidth(0.45f).height(10.dp))
-                            }
-                        }
-                    }
-                }
-                items.isEmpty() -> EmptyStateView(
+                state.isLoading -> LuxSkeletonList(rows = 8)
+                displayedItems.isEmpty() -> LuxEmptyState(
                     icon = Icons.Rounded.FolderOpen,
-                    title = if (state.searchQuery.isNotBlank()) "No matches" else "This folder is empty",
-                    subtitle = if (state.searchQuery.isNotBlank()) "Try a different keyword."
-                    else "Create a new folder or paste files here."
+                    title = if (state.searchQuery.isNotBlank()) "No matches" else "Empty folder",
+                    subtitle = if (state.searchQuery.isNotBlank()) "Try a different search keyword."
+                    else "Create a folder or paste items here.",
+                    actionLabel = if (state.searchQuery.isBlank()) "New Folder" else null,
+                    onAction = if (state.searchQuery.isBlank()) ({ showCreateFolderDialog = true }) else null
                 )
-                else -> AnimatedContent(targetState = state.viewMode, label = "browseViewMode") { mode ->
+                else -> AnimatedContent(
+                    targetState = state.viewMode,
+                    transitionSpec = {
+                        val ms = if (reduceMotion) 0 else LuxMotion.CONTENT_SWITCH_MS
+                        fadeIn(tween(ms, easing = LuxMotion.FluidEasing)) togetherWith fadeOut(tween(ms / 2))
+                    },
+                    label = "browseSwitch"
+                ) { mode ->
                     if (mode == ViewMode.LIST) {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 140.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            contentPadding = PaddingValues(
+                                start = LuxDimens.ScreenHorizontal,
+                                end = LuxDimens.ScreenHorizontal,
+                                top = 6.dp,
+                                bottom = 148.dp
+                            )
                         ) {
-                            items(items, key = { it.id }) { item ->
-                                val dismissState = rememberSwipeToDismissBoxState(
-                                    confirmValueChange = { value ->
-                                        when (value) {
-                                            SwipeToDismissBoxValue.StartToEnd -> {
-                                                viewModel.toggleFavorite(item)
-                                                false
-                                            }
-                                            SwipeToDismissBoxValue.EndToStart -> {
-                                                deleteConfirmTargets = listOf(item)
-                                                false
-                                            }
-                                            SwipeToDismissBoxValue.Settled -> false
-                                        }
-                                    }
+                            item(key = "top_spacer") {
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                                        .background(palette.surface)
                                 )
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    enableDismissFromStartToEnd = !state.selectionMode,
-                                    enableDismissFromEndToStart = !state.selectionMode,
-                                    backgroundContent = {
-                                        val isFavSwipe = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(
-                                                    if (isFavSwipe) colors.warningOrange.copy(alpha = 0.2f)
-                                                    else colors.destructiveRed.copy(alpha = 0.16f)
-                                                )
-                                                .padding(horizontal = 20.dp),
-                                            contentAlignment = if (isFavSwipe) Alignment.CenterStart else Alignment.CenterEnd
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFavSwipe) Icons.Outlined.Star else Icons.Outlined.DeleteOutline,
-                                                contentDescription = null,
-                                                tint = if (isFavSwipe) colors.warningOrange else colors.destructiveRed
-                                            )
-                                        }
-                                    }
-                                ) {
-                                    Surface(
-                                        color = colors.cardSurface,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        FileListRow(
-                                            item = item,
-                                            isSelected = item.id in state.selectedIds,
-                                            selectionMode = state.selectionMode,
-                                            onClick = {
-                                                if (state.selectionMode) {
-                                                    viewModel.toggleSelect(item)
-                                                } else if (item.isDirectory) {
-                                                    viewModel.openPath(item.path, isSaf = item.isSafUri)
-                                                } else {
-                                                    onOpenFile(item)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (hapticsEnabled) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                }
-                                                viewModel.toggleSelect(item)
-                                            },
-                                            onMoreClick = { menuItem = item }
+                            }
+                            itemsIndexed(displayedItems, key = { _, it -> it.id }) { idx, item ->
+                                Column(modifier = Modifier.background(palette.surface)) {
+                                    FileListRow(
+                                        item = item,
+                                        isSelected = item.id in state.selectedIds,
+                                        selectionMode = state.selectionMode,
+                                        onClick = {
+                                            if (state.selectionMode) viewModel.toggleSelect(item)
+                                            else if (item.isDirectory) viewModel.openPath(item.path, isSaf = item.isSafUri)
+                                            else onOpenFile(item)
+                                        },
+                                        onLongClick = {
+                                            if (hapticsEnabled) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                            viewModel.toggleSelect(item)
+                                        },
+                                        onMoreClick = { menuItem = item }
+                                    )
+                                    if (idx < displayedItems.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 71.dp, end = 16.dp),
+                                            thickness = 0.55.dp,
+                                            color = palette.hairline
                                         )
                                     }
                                 }
+                            }
+                            item(key = "bottom_cap") {
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                                        .background(palette.surface)
+                                )
                             }
                         }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 148.dp),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 140.dp),
+                            contentPadding = PaddingValues(
+                                start = LuxDimens.ScreenHorizontal,
+                                end = LuxDimens.ScreenHorizontal,
+                                top = 6.dp,
+                                bottom = 148.dp
+                            ),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            items(items, key = { it.id }) { item ->
+                            items(displayedItems, key = { it.id }) { item ->
                                 FileGridCard(
                                     item = item,
                                     isSelected = item.id in state.selectedIds,
@@ -1091,98 +1018,123 @@ fun BrowseScreen(
             }
         }
 
-        // Create Folder FAB floating cleanly above bottom nav pill
-        if (!state.selectionMode) {
-            FloatingActionButton(
-                onClick = { showCreateFolderDialog = true },
+        // Sleek pill CTA floating cleanly above the bottom nav bar
+        if (!state.selectionMode && displayedItems.isNotEmpty()) {
+            val interaction = remember { MutableInteractionSource() }
+            Surface(
                 shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = Color.White,
+                color = palette.accent,
+                shadowElevation = if (palette.isDark) 0.dp else 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 22.dp, bottom = 104.dp)
+                    .padding(end = 22.dp, bottom = 98.dp)
+                    .height(48.dp)
+                    .luxPressScale(interaction, pressedScale = 0.94f)
+                    .clip(CircleShape)
+                    .clickable(interactionSource = interaction, indication = null) {
+                        showCreateFolderDialog = true
+                    }
             ) {
-                Icon(Icons.Outlined.CreateNewFolder, contentDescription = "Create folder")
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.CreateNewFolder,
+                        contentDescription = "New Folder",
+                        tint = palette.accentOn,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = "New Folder",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accentOn
+                    )
+                }
             }
         }
     }
 
-    // File Context Menu Bottom Sheet
+    // Polished Context Menu Sheet
     menuItem?.let { target ->
-        ModalBottomSheet(onDismissRequest = { menuItem = null }) {
-            Column(modifier = Modifier.padding(bottom = 28.dp)) {
-                Text(
-                    text = target.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                )
-                HorizontalDivider(color = colors.subtleDivider)
+        ModalBottomSheet(
+            onDismissRequest = { menuItem = null },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 26.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FileThumbnailBadge(item = target, sizeDp = 44)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            target.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (target.isDirectory) "${target.childCount} items"
+                            else "${FileFormatter.formatBytes(target.sizeBytes)}  ·  ${DateFormatterUtil.formatRelativeDate(target.lastModifiedMillis)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = palette.hairline, thickness = 0.7.dp)
+                Spacer(modifier = Modifier.height(4.dp))
                 if (!target.isDirectory) {
-                    ListItem(
-                        headlineContent = { Text("Open with...") },
-                        leadingContent = { Icon(Icons.Outlined.OpenInNew, null) },
-                        modifier = Modifier.clickable {
-                            menuItem = null
-                            ExternalOpener.openWithExternalApp(context, target)?.let(viewModel::setError)
-                        }
-                    )
-                    ListItem(
-                        headlineContent = { Text("Share") },
-                        leadingContent = { Icon(Icons.Outlined.Share, null) },
-                        modifier = Modifier.clickable {
-                            menuItem = null
-                            ExternalOpener.shareFiles(context, listOf(target))?.let(viewModel::setError)
-                        }
-                    )
+                    BrowseSheetItem(Icons.Outlined.OpenInNew, "Open With...", palette.inkPrimary) {
+                        menuItem = null
+                        ExternalOpener.openWithExternalApp(context, target)?.let(viewModel::setError)
+                    }
+                    BrowseSheetItem(Icons.Outlined.Share, "Share", palette.inkPrimary) {
+                        menuItem = null
+                        ExternalOpener.shareFiles(context, listOf(target))?.let(viewModel::setError)
+                    }
                 }
-                ListItem(
-                    headlineContent = { Text(if (target.isFavorite) "Remove from Favorites" else "Add to Favorites") },
-                    leadingContent = { Icon(if (target.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline, null) },
-                    modifier = Modifier.clickable { menuItem = null; viewModel.toggleFavorite(target) }
-                )
-                ListItem(
-                    headlineContent = { Text("Rename") },
-                    leadingContent = { Icon(Icons.Outlined.DriveFileRenameOutline, null) },
-                    modifier = Modifier.clickable { menuItem = null; renameTarget = target }
-                )
-                ListItem(
-                    headlineContent = { Text("Copy") },
-                    leadingContent = { Icon(Icons.Outlined.ContentCopy, null) },
-                    modifier = Modifier.clickable { menuItem = null; viewModel.stageClipboard(listOf(target), ClipboardAction.COPY) }
-                )
-                ListItem(
-                    headlineContent = { Text("Move") },
-                    leadingContent = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
-                    modifier = Modifier.clickable { menuItem = null; viewModel.stageClipboard(listOf(target), ClipboardAction.MOVE) }
-                )
+                BrowseSheetItem(
+                    if (target.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                    if (target.isFavorite) "Remove from Favorites" else "Add to Favorites",
+                    if (target.isFavorite) palette.warning else palette.inkPrimary
+                ) { menuItem = null; viewModel.toggleFavorite(target) }
+                BrowseSheetItem(Icons.Outlined.DriveFileRenameOutline, "Rename", palette.inkPrimary) {
+                    menuItem = null; renameTarget = target
+                }
+                BrowseSheetItem(Icons.Outlined.ContentCopy, "Copy", palette.inkPrimary) {
+                    menuItem = null; viewModel.stageClipboard(listOf(target), ClipboardAction.COPY)
+                }
+                BrowseSheetItem(Icons.AutoMirrored.Rounded.DriveFileMove, "Move", palette.inkPrimary) {
+                    menuItem = null; viewModel.stageClipboard(listOf(target), ClipboardAction.MOVE)
+                }
                 if (!target.isSafUri) {
-                    ListItem(
-                        headlineContent = { Text("Compress...") },
-                        leadingContent = { Icon(Icons.Outlined.FolderZip, null) },
-                        modifier = Modifier.clickable { menuItem = null; compressTargets = listOf(target) }
-                    )
+                    BrowseSheetItem(Icons.Outlined.FolderZip, "Compress...", palette.inkPrimary) {
+                        menuItem = null; compressTargets = listOf(target)
+                    }
                 }
-                ListItem(
-                    headlineContent = { Text("Properties & SHA-256") },
-                    leadingContent = { Icon(Icons.Outlined.Info, null) },
-                    modifier = Modifier.clickable { menuItem = null; viewModel.showProperties(target) }
-                )
-                ListItem(
-                    headlineContent = { Text("Delete / Move to Trash", color = colors.destructiveRed) },
-                    leadingContent = { Icon(Icons.Outlined.DeleteOutline, null, tint = colors.destructiveRed) },
-                    modifier = Modifier.clickable { menuItem = null; deleteConfirmTargets = listOf(target) }
-                )
+                BrowseSheetItem(Icons.Outlined.Info, "Details & SHA-256", palette.inkPrimary) {
+                    menuItem = null; viewModel.showProperties(target)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(color = palette.hairline, thickness = 0.7.dp)
+                Spacer(modifier = Modifier.height(4.dp))
+                BrowseSheetItem(Icons.Outlined.DeleteOutline, "Move to Trash", palette.danger) {
+                    menuItem = null; deleteConfirmTargets = listOf(target)
+                }
             }
         }
     }
 
-    // Create Folder Dialog
     if (showCreateFolderDialog) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreateFolderDialog = false },
+            containerColor = palette.surface,
             title = { Text("New Folder") },
             text = {
                 OutlinedTextField(
@@ -1194,7 +1146,7 @@ fun BrowseScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
+                Button(shape = CircleShape, onClick = {
                     viewModel.createFolder(name)
                     showCreateFolderDialog = false
                 }) { Text("Create") }
@@ -1205,11 +1157,11 @@ fun BrowseScreen(
         )
     }
 
-    // Rename Dialog
     renameTarget?.let { target ->
         var name by remember { mutableStateOf(target.name) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
+            containerColor = palette.surface,
             title = { Text("Rename") },
             text = {
                 OutlinedTextField(
@@ -1221,7 +1173,7 @@ fun BrowseScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
+                Button(shape = CircleShape, onClick = {
                     viewModel.renameItem(target, name)
                     renameTarget = null
                 }) { Text("Save") }
@@ -1232,14 +1184,14 @@ fun BrowseScreen(
         )
     }
 
-    // Delete / Trash Confirm Dialog
     deleteConfirmTargets?.let { targets ->
         AlertDialog(
             onDismissRequest = { deleteConfirmTargets = null },
+            containerColor = palette.surface,
             title = { Text("Delete ${targets.size} item(s)?") },
-            text = { Text("You can move items to Trash to restore them later, or delete them permanently.") },
+            text = { Text("Move to Trash to restore later, or delete permanently.") },
             confirmButton = {
-                Button(onClick = {
+                Button(shape = CircleShape, onClick = {
                     viewModel.moveToTrash(targets)
                     deleteConfirmTargets = null
                 }) { Text("Move to Trash") }
@@ -1249,22 +1201,24 @@ fun BrowseScreen(
                     TextButton(onClick = {
                         viewModel.deletePermanently(targets)
                         deleteConfirmTargets = null
-                    }) { Text("Delete Forever", color = colors.destructiveRed) }
+                    }) { Text("Delete Forever", color = palette.danger) }
                     TextButton(onClick = { deleteConfirmTargets = null }) { Text("Cancel") }
                 }
             }
         )
     }
 
-    // Compress Archive Dialog
     compressTargets?.let { targets ->
-        var archiveName by remember { mutableStateOf(if (targets.size == 1) targets.first().name.substringBeforeLast('.') else "Archive") }
+        var archiveName by remember {
+            mutableStateOf(if (targets.size == 1) targets.first().name.substringBeforeLast('.') else "Archive")
+        }
         var selectedFormat by remember { mutableStateOf(ArchiveFormat.ZIP) }
         AlertDialog(
             onDismissRequest = { compressTargets = null },
+            containerColor = palette.surface,
             title = { Text("Compress ${targets.size} item(s)") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = archiveName,
                         onValueChange = { archiveName = it },
@@ -1276,6 +1230,7 @@ fun BrowseScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { selectedFormat = fmt }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1287,7 +1242,7 @@ fun BrowseScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                Button(shape = CircleShape, onClick = {
                     viewModel.compressItems(targets, archiveName, selectedFormat)
                     compressTargets = null
                 }) { Text("Create") }
@@ -1298,9 +1253,12 @@ fun BrowseScreen(
         )
     }
 
-    // Sort Sheet
     if (showSortSheet) {
-        ModalBottomSheet(onDismissRequest = { showSortSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showSortSheet = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text("Sort Items", style = MaterialTheme.typography.titleLarge)
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1308,24 +1266,35 @@ fun BrowseScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { viewModel.updateSort(opt, state.sortDirection) }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(selected = state.sortOption == opt, onClick = { viewModel.updateSort(opt, state.sortDirection) })
+                        RadioButton(
+                            selected = state.sortOption == opt,
+                            onClick = { viewModel.updateSort(opt, state.sortDirection) }
+                        )
                         Text(opt.displayName, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = colors.subtleDivider)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(palette.surfaceMuted)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     SortDirection.entries.forEach { dir ->
                         val selected = state.sortDirection == dir
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else colors.elevatedPill,
+                            shape = CircleShape,
+                            color = if (selected) palette.surface else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(CircleShape)
                                 .clickable {
                                     viewModel.updateSort(state.sortOption, dir)
                                     showSortSheet = false
@@ -1335,75 +1304,104 @@ fun BrowseScreen(
                                 Text(
                                     text = dir.displayName,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                    color = if (selected) palette.inkPrimary else palette.inkSecondary
                                 )
                             }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(26.dp))
             }
         }
     }
 
-    // Properties & Checksum Sheet
     state.propertiesItem?.let { item ->
-        ModalBottomSheet(onDismissRequest = { viewModel.dismissProperties() }) {
+        ModalBottomSheet(
+            onDismissRequest = { viewModel.dismissProperties() },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 22.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Properties", style = MaterialTheme.typography.titleLarge)
-                PropertyRow("Name", item.name)
-                PropertyRow("Path", item.path)
-                PropertyRow("Type", if (item.isDirectory) "Folder" else item.mimeType)
+                Text("Details", style = MaterialTheme.typography.titleLarge)
+                DetailRow("Name", item.name)
+                DetailRow("Location", item.path)
+                DetailRow("Type", if (item.isDirectory) "Folder" else item.mimeType)
                 if (!item.isDirectory) {
-                    PropertyRow("Extension", item.extension.uppercase().ifBlank { "None" })
-                    PropertyRow("Size", "${FileFormatter.formatBytes(item.sizeBytes)} (${item.sizeBytes} bytes)")
+                    DetailRow("Format", item.extension.uppercase().ifBlank { "None" })
+                    DetailRow("Size", "${FileFormatter.formatBytes(item.sizeBytes)} (${item.sizeBytes} bytes)")
                 }
-                PropertyRow("Modified", DateFormatterUtil.formatFullDate(item.lastModifiedMillis))
+                DetailRow("Modified", DateFormatterUtil.formatFullDate(item.lastModifiedMillis))
                 if (!item.isDirectory && !item.isSafUri) {
-                    HorizontalDivider(color = colors.subtleDivider, modifier = Modifier.padding(vertical = 4.dp))
-                    Text("SHA-256 Checksum", style = MaterialTheme.typography.titleSmall, color = colors.secondaryLabel)
+                    HorizontalDivider(color = palette.hairline)
+                    Text("SHA-256 Checksum", style = MaterialTheme.typography.titleSmall, color = palette.inkSecondary)
                     when {
                         state.propertiesHashLoading -> LinearProgressIndicator(
                             progress = { state.propertiesHashProgress },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                            color = palette.accent,
+                            trackColor = palette.surfaceMuted
                         )
                         state.propertiesHash != null -> {
                             val digest = state.propertiesHash!!.hexDigest
                             Text(
                                 text = digest,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = palette.inkPrimary,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.elevatedPill)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.surfaceMuted)
                                     .clickable {
                                         clipboardManager.setText(AnnotatedString(digest))
-                                        onShowMessage("SHA-256 copied to clipboard.")
+                                        onShowMessage("SHA-256 copied.")
                                     }
-                                    .padding(10.dp)
+                                    .padding(12.dp)
                             )
                         }
-                        else -> Button(onClick = { viewModel.computeSha256(item) }) {
-                            Text("Calculate SHA-256")
-                        }
+                        else -> Button(
+                            shape = CircleShape,
+                            onClick = { viewModel.computeSha256(item) }
+                        ) { Text("Calculate SHA-256") }
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(22.dp))
             }
         }
     }
 }
 
 @Composable
-private fun PropertyRow(label: String, value: String) {
-    val colors = LuxTheme.colors
+private fun BrowseSheetItem(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = tint)
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    val palette = LuxTheme.palette
     Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.secondaryLabel)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
     }
 }

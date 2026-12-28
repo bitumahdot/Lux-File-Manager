@@ -1,8 +1,11 @@
 package com.luxfilemanager.feature.categories
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,16 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.outlined.Android
@@ -37,12 +37,12 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,19 +55,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.luxfilemanager.core.motion.LuxMotion
+import com.luxfilemanager.core.theme.LuxDimens
 import com.luxfilemanager.core.theme.LuxTheme
-import com.luxfilemanager.core.ui.EmptyStateView
 import com.luxfilemanager.core.ui.FileGridCard
 import com.luxfilemanager.core.ui.FileListRow
-import com.luxfilemanager.core.ui.LuxCard
+import com.luxfilemanager.core.ui.LuxEmptyState
+import com.luxfilemanager.core.ui.LuxIconCircleButton
 import com.luxfilemanager.core.ui.LuxPillSearchBar
-import com.luxfilemanager.core.ui.ShimmerBox
+import com.luxfilemanager.core.ui.LuxSkeletonList
+import com.luxfilemanager.core.ui.LuxSurfaceCard
+import com.luxfilemanager.core.ui.LuxTopBar
 import com.luxfilemanager.domain.model.FileCategory
 import com.luxfilemanager.domain.model.FileItem
 import com.luxfilemanager.domain.model.SortDirection
@@ -89,7 +95,7 @@ import javax.inject.Inject
 data class CategoriesUiState(
     val isLoading: Boolean = true,
     val counts: Map<FileCategory, Pair<Int, Long>> = emptyMap(),
-    val favoritesCount: Int = 0,
+    val favoriteItems: List<FileItem> = emptyList(),
     val trashCount: Int = 0,
     val activeCategory: FileCategory? = null,
     val categoryItems: List<FileItem> = emptyList(),
@@ -97,15 +103,7 @@ data class CategoriesUiState(
     val viewMode: ViewMode = ViewMode.LIST,
     val sortOption: SortOption = SortOption.DATE,
     val sortDirection: SortDirection = SortDirection.DESC
-) {
-    val displayedItems: List<FileItem>
-        get() {
-            val filtered = categoryItems.filter {
-                searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
-            }
-            return FileSortUseCase(filtered, sortOption, sortDirection)
-        }
-}
+)
 
 @HiltViewModel
 class CategoriesViewModel @Inject constructor(
@@ -120,7 +118,13 @@ class CategoriesViewModel @Inject constructor(
         refreshCounts()
         viewModelScope.launch {
             metadataRepository.observeFavoriteItems().collectLatest { favs ->
-                _uiState.update { it.copy(favoritesCount = favs.size) }
+                val favPaths = favs.mapTo(HashSet(favs.size)) { it.path }
+                _uiState.update { state ->
+                    state.copy(
+                        favoriteItems = favs,
+                        categoryItems = state.categoryItems.map { it.copy(isFavorite = it.path in favPaths) }
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -168,11 +172,11 @@ class CategoriesViewModel @Inject constructor(
     }
 }
 
-private data class CategoryTileData(
+private data class CategoryTileSpec(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val color: Color,
+    val tint: Color,
     val onClick: () -> Unit
 )
 
@@ -184,38 +188,38 @@ fun CategoriesScreen(
     viewModel: CategoriesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val colors = LuxTheme.colors
+    val palette = LuxTheme.palette
 
     val tiles = listOf(
-        FileCategory.IMAGES to (Icons.Outlined.Image to colors.imagesAmber),
-        FileCategory.VIDEOS to (Icons.Outlined.VideoFile to colors.videosPurple),
-        FileCategory.AUDIO to (Icons.Outlined.AudioFile to colors.audioRose),
-        FileCategory.DOCUMENTS to (Icons.Outlined.Description to colors.accentBlue),
-        FileCategory.DOWNLOADS to (Icons.Outlined.Download to colors.downloadsGreen),
-        FileCategory.APKS to (Icons.Outlined.Android to colors.apksTeal),
-        FileCategory.ARCHIVES to (Icons.Outlined.FolderZip to colors.archivesSlate)
+        FileCategory.IMAGES to (Icons.Outlined.Image to palette.imagesTint),
+        FileCategory.VIDEOS to (Icons.Outlined.VideoFile to palette.videosTint),
+        FileCategory.AUDIO to (Icons.Outlined.AudioFile to palette.audioTint),
+        FileCategory.DOCUMENTS to (Icons.Outlined.Description to palette.docsTint),
+        FileCategory.DOWNLOADS to (Icons.Outlined.Download to palette.downloadsTint),
+        FileCategory.APKS to (Icons.Outlined.Android to palette.apksTint),
+        FileCategory.ARCHIVES to (Icons.Outlined.FolderZip to palette.archivesTint)
     ).map { (cat, iconColor) ->
         val stat = state.counts[cat] ?: (0 to 0L)
-        CategoryTileData(
+        CategoryTileSpec(
             title = cat.displayName,
-            subtitle = "${stat.first} files • ${FileFormatter.formatBytes(stat.second)}",
+            subtitle = "${stat.first}  ·  ${FileFormatter.formatBytes(stat.second)}",
             icon = iconColor.first,
-            color = iconColor.second,
+            tint = iconColor.second,
             onClick = { onOpenCategoryDetail(cat) }
         )
     } + listOf(
-        CategoryTileData(
+        CategoryTileSpec(
             title = "Favorites",
-            subtitle = "${state.favoritesCount} pinned",
+            subtitle = "${state.favoriteItems.size} pinned",
             icon = Icons.Outlined.StarOutline,
-            color = colors.warningOrange,
+            tint = palette.warning,
             onClick = onOpenFavorites
         ),
-        CategoryTileData(
+        CategoryTileSpec(
             title = "Trash",
             subtitle = "${state.trashCount} items",
             icon = Icons.Outlined.DeleteOutline,
-            color = colors.destructiveRed,
+            tint = palette.danger,
             onClick = onOpenTrash
         )
     )
@@ -223,21 +227,27 @@ fun CategoriesScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.groupedBackground),
-        contentPadding = PaddingValues(top = 14.dp, start = 16.dp, end = 16.dp, bottom = 120.dp),
+            .background(palette.canvas),
+        contentPadding = PaddingValues(
+            top = 16.dp,
+            start = LuxDimens.ScreenHorizontal,
+            end = LuxDimens.ScreenHorizontal,
+            bottom = LuxDimens.BottomNavClearance
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)) {
                 Text(
                     text = "Categories",
                     style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = palette.inkPrimary,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    text = "Organized automatically by media & file type",
+                    text = "Organized automatically by file type",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.secondaryLabel
+                    color = palette.inkSecondary
                 )
             }
         }
@@ -247,7 +257,7 @@ fun CategoriesScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 pair.forEach { tile ->
-                    LuxCard(
+                    LuxSurfaceCard(
                         modifier = Modifier.weight(1f),
                         cornerRadius = 22.dp,
                         onClick = tile.onClick
@@ -255,34 +265,96 @@ fun CategoriesScreen(
                         Column(modifier = Modifier.padding(18.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tile.color.copy(alpha = 0.14f)),
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tile.tint.copy(alpha = 0.11f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = tile.icon,
-                                    contentDescription = tile.title,
-                                    tint = tile.color,
-                                    modifier = Modifier.size(25.dp)
+                                    contentDescription = null,
+                                    tint = tile.tint,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = tile.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.inkPrimary
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tile.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.secondaryLabel
+                                color = palette.inkSecondary
                             )
                         }
                     }
                 }
                 if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+fun FavoritesScreen(
+    onBack: () -> Unit,
+    onOpenFile: (FileItem) -> Unit,
+    onFileMenuClick: (FileItem) -> Unit,
+    viewModel: CategoriesViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val palette = LuxTheme.palette
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.canvas)
+    ) {
+        LuxTopBar(
+            title = "Favorites",
+            subtitle = "${state.favoriteItems.size} pinned",
+            onBack = onBack
+        )
+        if (state.favoriteItems.isEmpty()) {
+            LuxEmptyState(
+                icon = Icons.Rounded.StarOutline,
+                title = "No favorites yet",
+                subtitle = "Star important files or folders from any menu to pin them here."
+            )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    horizontal = LuxDimens.ScreenHorizontal,
+                    vertical = 8.dp
+                )
+            ) {
+                item {
+                    LuxSurfaceCard(cornerRadius = 22.dp) {
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            state.favoriteItems.forEachIndexed { idx, item ->
+                                FileListRow(
+                                    item = item,
+                                    isSelected = false,
+                                    selectionMode = false,
+                                    onClick = { onOpenFile(item) },
+                                    onLongClick = { onFileMenuClick(item) },
+                                    onMoreClick = { onFileMenuClick(item) }
+                                )
+                                if (idx < state.favoriteItems.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 71.dp, end = 16.dp),
+                                        thickness = 0.55.dp,
+                                        color = palette.hairline
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(modifier = Modifier.height(LuxDimens.BottomNavClearance)) }
             }
         }
     }
@@ -297,100 +369,101 @@ fun CategoryDetailScreen(
     viewModel: CategoriesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val colors = LuxTheme.colors
+    val palette = LuxTheme.palette
+    val reduceMotion = LuxTheme.reduceMotion
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(category) {
         viewModel.loadCategory(category)
     }
 
+    val items = remember(state.categoryItems, state.searchQuery, state.sortOption, state.sortDirection) {
+        val filtered = state.categoryItems.filter {
+            state.searchQuery.isBlank() || it.name.contains(state.searchQuery, ignoreCase = true)
+        }
+        FileSortUseCase(filtered, state.sortOption, state.sortDirection)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.groupedBackground)
+            .background(palette.canvas)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = category.displayName,
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.weight(1f)
-            )
-            Box {
-                IconButton(onClick = { sortMenuExpanded = true }) {
-                    Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort")
-                }
-                DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                    SortOption.entries.forEach { opt ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (state.sortOption == opt) "${opt.displayName} (${state.sortDirection.displayName})"
-                                    else opt.displayName
-                                )
-                            },
-                            onClick = {
-                                viewModel.setSort(opt)
-                                sortMenuExpanded = false
-                            }
-                        )
+        LuxTopBar(
+            title = category.displayName,
+            subtitle = "${items.size} items",
+            onBack = onBack,
+            actions = {
+                Box {
+                    LuxIconCircleButton(
+                        icon = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = "Sort",
+                        onClick = { sortMenuExpanded = true },
+                        size = 40.dp
+                    )
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false }
+                    ) {
+                        SortOption.entries.forEach { opt ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (state.sortOption == opt) "${opt.displayName} (${state.sortDirection.displayName})"
+                                        else opt.displayName,
+                                        fontWeight = if (state.sortOption == opt) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                },
+                                onClick = {
+                                    viewModel.setSort(opt)
+                                    sortMenuExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
-            }
-            IconButton(onClick = { viewModel.toggleViewMode() }) {
-                Icon(
-                    imageVector = if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
-                    contentDescription = "Toggle View"
+                LuxIconCircleButton(
+                    icon = if (state.viewMode == ViewMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
+                    contentDescription = "Toggle layout",
+                    onClick = { viewModel.toggleViewMode() },
+                    size = 40.dp
                 )
             }
-        }
+        )
 
         LuxPillSearchBar(
             query = state.searchQuery,
             onQueryChange = { viewModel.updateSearch(it) },
             placeholder = "Search ${category.displayName.lowercase()}",
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(horizontal = LuxDimens.ScreenHorizontal)
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val items = state.displayedItems
         when {
-            state.isLoading -> Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                repeat(6) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ShimmerBox(modifier = Modifier.size(48.dp))
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.7f).height(14.dp))
-                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.4f).height(10.dp))
-                        }
-                    }
-                }
-            }
-            items.isEmpty() -> EmptyStateView(
+            state.isLoading -> LuxSkeletonList(rows = 7)
+            items.isEmpty() -> LuxEmptyState(
                 icon = Icons.Rounded.FolderOpen,
                 title = "No ${category.displayName.lowercase()} found",
-                subtitle = "Grant media access permissions in Settings if your files are not visible."
+                subtitle = "Grant media access permissions in Settings if your files are hidden."
             )
-            else -> AnimatedContent(targetState = state.viewMode, label = "catViewMode") { mode ->
+            else -> AnimatedContent(
+                targetState = state.viewMode,
+                transitionSpec = {
+                    val ms = if (reduceMotion) 0 else LuxMotion.CONTENT_SWITCH_MS
+                    fadeIn(tween(ms, easing = LuxMotion.FluidEasing)) togetherWith fadeOut(tween(ms / 2))
+                },
+                label = "catViewSwitch"
+            ) { mode ->
                 if (mode == ViewMode.LIST) {
                     LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        contentPadding = PaddingValues(
+                            horizontal = LuxDimens.ScreenHorizontal,
+                            vertical = 6.dp
+                        )
                     ) {
                         item {
-                            LuxCard(cornerRadius = 22.dp) {
+                            LuxSurfaceCard(cornerRadius = 22.dp) {
                                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                                     items.forEachIndexed { idx, file ->
                                         FileListRow(
@@ -402,24 +475,27 @@ fun CategoryDetailScreen(
                                             onMoreClick = { onFileMenuClick(file) }
                                         )
                                         if (idx < items.lastIndex) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = 70.dp, end = 16.dp)
-                                                    .height(0.6.dp)
-                                                    .background(colors.subtleDivider)
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 71.dp, end = 16.dp),
+                                                thickness = 0.55.dp,
+                                                color = palette.hairline
                                             )
                                         }
                                     }
                                 }
                             }
                         }
-                        item { Spacer(modifier = Modifier.height(100.dp)) }
+                        item { Spacer(modifier = Modifier.height(LuxDimens.BottomNavClearance)) }
                     }
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 148.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 120.dp),
+                        contentPadding = PaddingValues(
+                            start = LuxDimens.ScreenHorizontal,
+                            end = LuxDimens.ScreenHorizontal,
+                            top = 6.dp,
+                            bottom = LuxDimens.BottomNavClearance
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
