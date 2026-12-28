@@ -1,0 +1,35 @@
+# Gradle & Build
+.gradle/
+build/
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local config & Secrets
+local.properties
+*.jks
+*.keystore
+signing.properties
+keystore.properties
+google-services.json
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Logs & Captures
+*.log
+captures/
+.externalNativeBuild/
+.cxx/
+lint-results*.html
+lint-results*.xml
+
+# Kotlin
+.kotlin/
