@@ -50,6 +50,7 @@ app.*.map.json
 # Android local config, caches & signing keys
 android/local.properties
 android/.gradle/
+android/build/
 *.jks
 *.keystore
 key.properties
