@@ -1,123 +1,132 @@
 # Lux File Manager
 
-A production-quality, privacy-first Android file manager inspired by iOS clarity and tactile polish — built with **Kotlin**, **Jetpack Compose**, **Material 3**, **MVVM + Clean Architecture**, **Hilt**, **Room**, **DataStore**, **Coil**, and **Media3 / ExoPlayer**.
+A premium, iOS-inspired Android File Manager & System Suite built on a **hybrid Flutter + Kotlin + Shizuku** architecture.
 
-> **100% Local & Private:** `Lux File Manager` does **not** request the `INTERNET` permission. Your files never leave your device.
-
----
-
-## Highlights
-
-- **iOS-Inspired Aesthetic** — Light mode default (`#FFFFFF` + `#F2F2F7` grouped surfaces, `#007AFF` accents), optional OLED Dark mode, rounded cards, subtle hairline dividers, tabular numbers, pill search bar, and a **floating pill-shaped bottom navigation bar** (`Recents`, `Browse`, `Categories`, `Tools`).
-- **Home Dashboard** — Animated storage ring & segmented usage breakdown, multi-volume switcher (Internal, SD Card, USB OTG), quick access folders, category pills, favorites row, and recent files preview.
-- **Full File Management** — Create folders, rename, copy, move, paste with streaming progress & cancellation, Trash/Restore (Room-persisted original path recovery), permanent delete, Share, Open With, multi-select batch toolbar, swipe-to-favorite/delete, Sort (Name/Size/Date/Type × Asc/Desc), animated Grid/List switch, recursive search with history, hidden files toggle, bookmarks, and live SHA-256 properties.
-- **Built-In Viewers (Honest Format Support)**
-  - **Images:** JPG, JPEG, PNG, WEBP, GIF, BMP, SVG (`coil-svg`), HEIC/HEIF (via OS decoder) with pinch/double-tap zoom, pan, and metadata sheet.
-  - **PDF:** Native `PdfRenderer` with pinch-to-zoom, pan, bounded LRU cache for 2GB RAM devices, and page scrubber.
-  - **Documents & Code:** TXT, LOG, MD (formatted), HTML (offline sandboxed WebView with JS disabled + source toggle), XML, JSON (pretty-printed), SQL, CSV/TSV (table grid), DOCX, XLSX (multi-sheet), PPTX (slide cards), RTF — parsed with zero-bloat native Kotlin XML pull parsers.
-  - **Inspectors:** APK (package info, version, SDK levels, permissions, DEX/ABI summary + Install button), AAB (bundle module breakdown), SQLite DB (read-only schema & row browser).
-  - **Archives:** Browse & extract ZIP, 7Z, TAR, GZ/TGZ, BZ2, XZ, and RAR v4 (with Zip-Slip traversal protection); create ZIP, 7Z, TAR, and TAR.GZ archives. Encrypted/RAR5 files clearly offer external **Open With** fallback.
-- **Premium Media3 Player**
-  - **Video:** Hardware-accelerated ExoPlayer, gesture brightness (left vertical), gesture volume (right vertical), horizontal swipe seek HUD, double-tap ±10s skip, playback speed (0.5x–2.0x), audio & subtitle track selector + external `.srt`/`.vtt` loader, landscape fullscreen, control lock, and Picture-in-Picture (API 26+).
-  - **Audio:** Real background `MediaSessionService` playback, lock-screen & notification controls, queue drawer, shuffle, repeat (Off/All/One), playback speed, and floating mini-player above the pill nav bar.
-- **Advanced Tools**
-  - Storage Analyzer (largest folder breakdown)
-  - Large File Finder (configurable threshold)
-  - Duplicate File Finder (two-pass size + SHA-256 verification — **manual review only, never auto-deletes**)
-  - Empty Folder Finder
-  - Recently Deleted / Trash Manager
-  - Checksum Verifier (SHA-256 / SHA-1 / MD5 with hash comparison)
-  - Bookmarks Manager
-- **Performance & Accessibility**
-  - Tuned for 2GB RAM devices (low-RAM Coil cache sizing, bounded PDF bitmap LRU, bounded text/CSV previews, IO-dispatched scans, compact density mode).
-  - Respects system `ANIMATOR_DURATION_SCALE` and in-app **Reduce Animations** toggle.
+- **Flutter + Dart** drives all UI screens, custom primitives, `CustomPainter` graphics, spring-physics navigation, and light/dark themes.
+- **Native Kotlin + Android SDK** handles storage, SAF, MediaStore, archives, PDF/document parsing, Media3 hardware playback, SQLite persistence, and system telemetry behind a typed `MethodChannel`/`EventChannel` bridge.
+- **Shizuku (`13.1.5`)** provides genuine, user-authorized ADB-level inspection of restricted directories (`Android/data`, `Android/obb`) and system properties via an AIDL `UserService` — with zero root assumptions and zero arbitrary shell execution.
+- **100% Local Privacy:** Zero `INTERNET` permission is declared in `AndroidManifest.xml`.
 
 ---
 
-## Modular Architecture
+## Architecture
 
 ```text
 Lux-File-Manager/
-├── app/                   # Application shell, Hilt DI root, Coil factory, NavHost, FileProvider
-├── core/                  # Design system (LuxTheme), animations, pill nav, reusable UI, ExternalOpener
-├── domain/                # Pure Kotlin/JVM models, repository interfaces, classifier, sort/validator use cases
-├── data/                  # Room DB, DataStore, SAF/FileSystem, MediaStore, Archive codecs, OOXML/APK/SQLite parsers
-└── feature/
-    ├── home/              # Storage dashboard & quick access
-    ├── browse/            # File explorer, batch ops, clipboard, properties, compression
-    ├── categories/        # Category overview & detail explorer
-    ├── recents/           # Date-grouped recents timeline
-    ├── player/            # Media3 video player, background audio service, mini-player
-    ├── pdfviewer/         # Native PDF, Image, and universal Document/APK/AAB/SQLite viewers
-    ├── archive/           # Archive browser, extractor, and Zip-Slip protection
-    ├── tools/             # Analyzer, Large/Duplicate/Empty finders, Trash, Checksum, Bookmarks
-    └── settings/          # Theme, density, motion, storage permissions, privacy
+├── lib/
+│   ├── main.dart                     # Edge-to-edge entrypoint & light/dark MaterialApp
+│   ├── core/
+│   │   ├── models.dart               # LuxFile, LuxVolume, ShizukuStatus, AudioState, LuxFormat
+│   │   └── app_controller.dart       # State, preferences, Shizuku & audio stream subscriptions
+│   ├── theme/
+│   │   └── lux_theme.dart            # Light (default) & dark surface/typography design tokens
+│   ├── animations/
+│   │   └── lux_motion.dart           # Spring simulations, reduced-motion & page routes
+│   ├── services/
+│   │   └── native_bridge.dart        # Typed MethodChannel / EventChannel gateway
+│   ├── widgets/
+│   │   ├── lux_primitives.dart       # LuxCard, LuxStorageRing, LuxPillChip, LuxTopBar, skeletons
+│   │   └── file_widgets.dart         # List/grid tiles, thumbnail rendering, action sheet
+│   ├── navigation/
+│   │   └── lux_shell.dart            # 4-tab floating pill nav bar & expandable mini audio capsule
+│   └── features/
+│       ├── home/                     # Storage dashboard, quick access, favorites, recents
+│       ├── browse/                   # Storage/SAF browser, multi-select, sort, search, CRUD
+│       ├── categories/               # MediaStore & extension-based library categories
+│       ├── viewers/                  # Image, PDF, Archive, APK, SQLite, DOCX/XLSX/PPTX/CSV/JSON
+│       ├── shizuku/                  # Live Shizuku status, permission flow, Android/data & props
+│       ├── system/                   # Installed apps (export APK), battery & usage stats
+│       ├── tools/                    # Analyzer, Large/Duplicate/Empty, Trash, Checksum, Bookmarks
+│       └── settings/                 # Theme switcher, density/motion/haptics, privacy audit
+├── android/
+│   └── app/src/main/
+│       ├── aidl/com/luxfilemanager/app/shizuku/ILuxShellService.aidl
+│       └── kotlin/com/luxfilemanager/app/
+│           ├── MainActivity.kt       # FlutterActivity wiring LuxMethodBridge & SAF picker result
+│           ├── bridge/               # LuxMethodBridge (timeouts, structured errors)
+│           ├── permissions/          # PermissionManager (scoped storage, SAF, usage, audit)
+│           ├── shizuku/              # ShizukuManager & LuxShellService (read-only AIDL service)
+│           ├── services/             # VideoPlayerActivity (Media3) & AudioPlaybackService
+│           └── system/               # StorageAndFileEngine, ArchiveAndDocumentEngine, SystemInfoEngine, LuxLocalDatabase
+├── test/
+│   └── lux_core_test.dart            # Unit & widget tests (formatting, models, navigation, theme)
+└── .github/workflows/
+    └── android-build.yml             # Automated analyze, test, release APK build & artifact upload
 ```
 
 ---
 
-## Requirements & Compatibility
+## Key Capabilities
 
-- **Minimum SDK:** Android 8.0 (`API 26`)
-- **Compile / Target SDK:** Android 15 (`API 35`)
-- **JDK:** 17+ (configured with `jvmTarget = "17"`, builds cleanly on JDK 17 & 21)
-- **Gradle:** 8.11.1 (wrapper committed)
-- **AGP:** 8.9.2 | **Kotlin:** 2.1.20 | **KSP:** 2.1.20-2.0.0
+### File Management & Storage
+- Internal storage, SD card, and USB OTG browsing (via **Storage Access Framework**).
+- Create folders, rename, copy, move, paste, multi-select batch operations, Trash & Restore, permanent delete, Share, Open With, and APK install prompt.
+- Sort by name, size, date, or type; toggle Grid/List views; hidden files support; recursive search with recent searches; bookmarks and favorites persisted locally in SQLite.
+
+### Built-In Viewers & Media Players
+- **Images:** Native Flutter viewer for JPG, JPEG, PNG, WEBP, GIF, BMP, HEIC/HEIF, AVIF (device decoder dependent).
+- **Documents & Code:** Android `PdfRenderer` page viewer, TXT, LOG, MD, HTML, XML, SQL, formatted JSON, CSV/TSV tables, DOCX/XLSX/PPTX XML text extraction, RTF stripping, APK manifest/permission inspector, and read-only SQLite table inspector. Unsupported formats clearly offer **Open With**.
+- **Archives:** Browse & extract ZIP, JAR, TAR, TAR.GZ/TGZ, TAR.BZ2, TAR.XZ, 7Z, and RAR v4 (with Zip-Slip path-traversal protection); compress to ZIP, 7Z, or TAR.GZ. Encrypted RAR and RAR5 require an external extractor via Open With.
+- **Video:** Native hardware-accelerated Media3 (`ExoPlayer`) activity with swipe brightness (left), volume (right), horizontal seek drag, speed cycle (`0.5x–2.0x`), fullscreen rotation toggle, subtitle button, and Picture-in-Picture.
+- **Audio:** Background Media3 `MediaSessionService` with notification controls and a tappable floating mini player capsule offering seek scrub, ±10s skip, and playback speed (`0.75x–2.0x`).
+
+### Shizuku Integration (Genuine, Optional)
+- Uses `dev.rikka.shizuku:api:13.1.5` and `dev.rikka.shizuku:provider:13.1.5`.
+- Detects Shizuku installation, binder liveness, permission status, API version, and UID (`2000` ADB shell or `0` if user runs root).
+- Binds an AIDL `UserService` (`LuxShellService`) with disconnection recovery and 6-second timeout.
+- Exposes only bounded, read-only, sanitized operations: listing `Android/data` and `Android/obb`, calculating package data/OBB sizes, and reading an allowlist of `ro.*` device properties plus SELinux context.
+
+### System & Tools
+- **System & Apps:** Installed user/system app list, app launch, system App Info, APK export to `Downloads/Lux_APK_Backups`, battery telemetry, and optional 24-hour `UsageStatsManager` screen-time view.
+- **Cleanup & Security:** Storage Analyzer, Large Files finder (>50 MB), SHA-256 Duplicate Finder (manual review only — never deletes automatically), Empty Folders finder, Recently Deleted / Trash, standalone Checksum Verifier (`SHA-256`, `SHA-1`, `MD5` with expected-hash comparison), and Bookmarks.
 
 ---
 
-## Build Locally
+## Requirements & Build
+
+- **Flutter:** `3.50.0` (Dart `3.14.0`, `material_ui: ^1.1.0`)
+- **Java:** JDK `17` or newer
+- **Android SDK:** `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26` (Android 8.0+)
+- **NDK:** Not required (all native code uses Kotlin/AIDL directly)
 
 ```bash
-# Clone the repository
-git clone https://github.com/bitumahdot/Lux-File-Manager.git
-cd Lux-File-Manager
-
-# Run unit tests
-./gradlew testDebugUnitTest :domain:test
-
-# Run Android Lint
-./gradlew :app:lintDebug
-
-# Build Debug APK
-./gradlew :app:assembleDebug
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
 ```
 
-Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
+The generated APK is written to:
+`build/app/outputs/flutter-apk/app-release.apk`
 
 ---
 
-## Automated CI & Signed Release Builds
+## CI/CD & Release Signing
 
-GitHub Actions workflow: [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml)
+GitHub Actions (`.github/workflows/android-build.yml`) runs on pushes to `main`, pull requests to `main`, and manual `workflow_dispatch`:
 
-Runs on every `push` / `pull_request` to `main` and manual `workflow_dispatch`:
-1. Sets up JDK 17, Android SDK 35 (`build-tools;35.0.0`), and cached Gradle.
-2. Runs `./gradlew clean`, unit tests, `:app:lintDebug`, and `:app:assembleDebug`.
-3. Uploads **`Lux-File-Manager-Debug-APK`** and **`Lux-File-Manager-Reports`**.
-4. Conditionally decodes and builds a **signed release APK** when all 4 GitHub Secrets are present (otherwise skips signing cleanly without failing):
+1. Sets up JDK 17, Android SDK 36 (`build-tools;35.0.0`), Flutter `3.50.0`, and Gradle caching.
+2. Runs `flutter pub get`, `flutter analyze`, and `flutter test`.
+3. Builds a release APK (R8 minified and resource-shrunk).
+4. Uploads `Lux-File-Manager-Release-APK` as an artifact (retained 14 days).
 
-| Secret | Description |
-| --- | --- |
-| `KEYSTORE_BASE64` | Base64-encoded `.jks` / `.keystore` file (`base64 -w0 release.jks`) |
-| `KEYSTORE_PASSWORD` | Keystore password |
-| `KEY_ALIAS` | Signing key alias |
-| `KEY_PASSWORD` | Key password |
+To produce a production-signed APK in CI, configure these repository secrets:
+- `KEYSTORE_BASE64`
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
 
-Temporary keystores are always removed in an `if: always()` cleanup step and never committed to Git.
+When secrets are absent, the workflow still produces an installable release APK signed with the debug keystore fallback. Temporary keystores are never committed and are always deleted after the build step.
 
 ---
 
-## Permissions & Privacy
+## Privacy & Permissions
 
-- `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_MEDIA_VISUAL_USER_SELECTED` (API 33+/34+) / `READ_EXTERNAL_STORAGE` (≤ API 32): browse media via MediaStore (supports Android 14+ partial photo access).
-- `MANAGE_EXTERNAL_STORAGE` (optional, user-initiated via Settings): full access to non-media directories. Storage Access Framework (`OpenDocumentTree`) works without it for SD cards & USB OTG.
-- `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`: background audio & notification controls.
-- `REQUEST_INSTALL_PACKAGES`: triggered solely when the user taps **Install APK** inside the APK inspector.
-- **No `INTERNET` permission** — zero telemetry, zero uploads, zero ads.
+- **Zero `INTERNET` permission** — files and telemetry never leave the device.
+- Uses scoped storage / MediaStore and Storage Access Framework by default, with optional `MANAGE_EXTERNAL_STORAGE` (All Files Access), `PACKAGE_USAGE_STATS`, `REQUEST_INSTALL_PACKAGES`, and `moe.shizuku.manager.permission.API_V23` gated behind explicit user action and surfaced in **Settings → Privacy & Permission Audit**.
 
 ---
 
 ## License
 
-MIT License — see [`LICENSE`](LICENSE).
+See [LICENSE](LICENSE).
